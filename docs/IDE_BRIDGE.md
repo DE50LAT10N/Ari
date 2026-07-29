@@ -155,7 +155,10 @@ Each evidence item includes its source, workspace, snapshot revision, expiry, co
 
 ## Desktop integration
 
-- `ide_bridge_start` and `ide_bridge_stop` tie the native listener to explicit `ideAdvisorEnabled` consent. The listener is never started during application bootstrap.
+- `ide_bridge_start` and `ide_bridge_stop` tie the native listener to
+  `ideAdvisorEnabled`. In a consent-controlled build this is a user setting; the
+  current experimental unrestricted profile forces it on during settings
+  normalization, so the listener can start when the chat runtime mounts.
 - `ide_bridge_status` exposes waiting/paired state to the trusted webview; `ide_bridge_snapshot` returns only the latest accepted snapshot.
 - `src/platform/ideBridgeNative.ts` subscribes to `ari://ide-bridge-updated`, revalidates snapshot hashes/TTL in the frontend, and rejects malformed data before prompt use.
 - The VS Code client automatically consumes a fresh connection file from `%APPDATA%\\app.ari.desktop` when `autoConnect` is enabled; manual file selection remains available for recovery.

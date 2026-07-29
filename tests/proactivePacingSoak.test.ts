@@ -53,7 +53,7 @@ describe("proactive pacing soak", () => {
   it("logs suppress reasons when open chat blocks advice", () => {
     const settings = {
       ...defaultSettings,
-      initiativeLevel: "active" as const,
+      initiativeLevel: "normal" as const,
       proactiveSmalltalkIntervalMinutes: 10,
       advisorEnabled: true,
     };

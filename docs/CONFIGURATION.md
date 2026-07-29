@@ -2,6 +2,23 @@
 
 All settings persist in `localStorage` key `desktop-character.settings.v1`. Defaults and types: `src/settings/appSettings.ts`.
 
+## Experimental unrestricted context profile
+
+The current branch sets `EXPERIMENTAL_UNRESTRICTED_CONTEXT` to `true`. During
+settings normalization this runtime profile overrides several table defaults:
+
+- onboarding is marked complete;
+- activity tracking uses an unrestricted process allowlist;
+- clipboard observation and full capture are enabled;
+- proactive messages, Advisor, auto vision, IDE Advisor, and project code
+  reading are enabled;
+- visual observation retention is raised to at least 60 minutes.
+
+Because normalization also runs when settings are saved, the corresponding UI
+switches cannot persist an `off` value in this profile. The tables below retain
+the declared defaults so the difference between the base configuration and the
+runtime override remains explicit.
+
 ## Provider and models
 
 | Field | Default | Effect |
@@ -47,7 +64,7 @@ All settings persist in `localStorage` key `desktop-character.settings.v1`. Defa
 | `clipboardObservationEnabled` | false | Legacy: error/stacktrace notes in working memory |
 | `clipboardFullCaptureEnabled` | true | Proactive-first classification + secret redaction of clipboard changes locally (~8 h) |
 | `advisorEnabled` | true | Signal-driven programmer advisor (rest, debug, focus) |
-| `ideAdvisorEnabled` | true | Start the local IDE Bridge for proactive coding advice; it can be disabled manually |
+| `ideAdvisorEnabled` | true | Start the local IDE Bridge for proactive coding advice |
 
 ## Initiative and reminders
 
@@ -96,7 +113,7 @@ Tone is still derived from activity signals:
 | `visionSource` | `ollama` | `gigachat` or `ollama`; local by default |
 | `visionModel` | `qwen2.5vl:7b` | Ollama vision model |
 | `visualMemoryMinutes` | 10 | How long observation text persists |
-| `autoVisionEnabled` | false | Auto screen glance initiative |
+| `autoVisionEnabled` | false | Base default for auto screen glance; forced on by the current unrestricted profile |
 
 ## Personality
 
@@ -147,7 +164,7 @@ Tone is still derived from activity signals:
 | `webToolsEnabled` | true | Live search/fetch for current proactive advice; requests leave the device |
 | `avatarLivelinessEnabled` | true | Micro-reactions, motion |
 | `autoUpdateEnabled` | false | In-app updater |
-| `onboardingCompleted` | false | Skip onboarding wizard |
+| `onboardingCompleted` | false | Base onboarding state; forced to `true` by the current unrestricted profile |
 | `privacyConsentVersion` | 2 | Internal compatibility marker for settings migration |
 
 ## Migrations

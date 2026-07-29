@@ -30,6 +30,7 @@ fn default_method() -> String {
 pub struct HttpFetchResponse {
     pub status: u16,
     pub body: String,
+    pub final_url: String,
 }
 
 struct ResolvedUrl {
@@ -143,7 +144,45 @@ fn is_non_public(ip: IpAddr) -> bool {
                 || v6
                     .to_ipv4_mapped()
                     .is_some_and(|mapped| is_non_public(IpAddr::V4(mapped)))
+                || ipv4_compatible_embedded(v6)
+                    .is_some_and(|mapped| is_non_public(IpAddr::V4(mapped)))
+                || nat64_embedded(v6).is_some_and(|mapped| is_non_public(IpAddr::V4(mapped)))
         }
+    }
+}
+
+/// IPv4-compatible ::a.b.c.d (first 96 bits zero, excluding :: and ::1).
+fn ipv4_compatible_embedded(v6: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let octets = v6.octets();
+    if octets[0..12].iter().all(|&byte| byte == 0) && !v6.is_unspecified() && !v6.is_loopback() {
+        Some(std::net::Ipv4Addr::new(
+            octets[12], octets[13], octets[14], octets[15],
+        ))
+    } else {
+        None
+    }
+}
+
+/// NAT64 well-known prefix 64:ff9b::/96 and local 64:ff9b:1::/48.
+fn nat64_embedded(v6: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    let octets = v6.octets();
+    let well_known = octets[0] == 0x00
+        && octets[1] == 0x64
+        && octets[2] == 0xff
+        && octets[3] == 0x9b
+        && octets[4..12].iter().all(|&byte| byte == 0);
+    let local_pref = octets[0] == 0x00
+        && octets[1] == 0x64
+        && octets[2] == 0xff
+        && octets[3] == 0x9b
+        && octets[4] == 0x00
+        && octets[5] == 0x01;
+    if well_known || local_pref {
+        Some(std::net::Ipv4Addr::new(
+            octets[12], octets[13], octets[14], octets[15],
+        ))
+    } else {
+        None
     }
 }
 
@@ -292,6 +331,7 @@ pub async fn http_fetch(request: HttpFetchRequest) -> Result<HttpFetchResponse, 
         return Ok(HttpFetchResponse {
             status: status.as_u16(),
             body: String::from_utf8_lossy(&bytes).into_owned(),
+            final_url: url,
         });
     }
 
@@ -330,10 +370,18 @@ mod tests {
             "fc00::1".parse().expect("ULA parses"),
             "fe80::1".parse().expect("link-local parses"),
             "::ffff:127.0.0.1".parse().expect("mapped address parses"),
+            "::127.0.0.1".parse().expect("ipv4-compatible parses"),
+            "64:ff9b::7f00:1".parse().expect("nat64 well-known parses"),
+            "64:ff9b:1::7f00:1".parse().expect("nat64 local parses"),
+            "64:ff9b::c0a8:1".parse().expect("nat64 private parses"),
         ] {
             assert!(is_non_public(ip), "accepted {ip}");
         }
         assert!(!is_non_public(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))));
+        assert!(
+            !is_non_public("64:ff9b::808:808".parse::<IpAddr>().expect("nat64 public parses")),
+            "public embedded via NAT64 should remain allowed"
+        );
     }
 
     #[test]

@@ -299,8 +299,7 @@ export async function buildReplyContext(
   ]
     .filter(Boolean)
     .join(" ");
-  const newsOnly = Boolean(options.newsItem);
-  const memoryQuery = newsOnly ? "" : options.proactive ? proactiveQuery : lastUserMessage;
+  const memoryQuery = options.proactive ? proactiveQuery : lastUserMessage;
   const ragSearchPlan =
     !options.proactive && memoryQuery.trim()
       ? buildRagSearchPlan(memoryQuery)
@@ -693,15 +692,6 @@ export async function buildReplyContext(
         }),
       ),
     proactiveInitiativeMove: options.proactiveInitiativeMove,
-    newsEvidence: options.newsItem
-      ? {
-          title: options.newsItem.title,
-          summary: options.newsItem.summary,
-          excerpt: options.newsItem.excerpt,
-          publisher: options.newsItem.publisher,
-          publishedAt: options.newsItem.publishedAt,
-        }
-      : undefined,
   };
   const processReplyOptions: ProcessReplyOptions = {
     responseMode,
@@ -770,15 +760,6 @@ export async function buildReplyContext(
     conversationMemory: conversationMemoryForPrompt,
     moodTrigger: moodTriggerDescription,
     liveToolContext,
-    newsContext: options.newsItem
-      ? [
-          `Издатель: ${options.newsItem.publisher}`,
-          `Заголовок: ${options.newsItem.title}`,
-          `Дата: ${new Date(options.newsItem.publishedAt).toISOString()}`,
-          `Краткий факт: ${options.newsItem.summary}`,
-          `Фрагмент: ${options.newsItem.excerpt}`,
-        ].join("\n")
-      : undefined,
     ragRetrievalStatus,
     documentLookupItemNumber: ragSearchPlan?.itemNumber,
     projectPinnedContext: describePinnedProjectContext() || undefined,
@@ -794,30 +775,7 @@ export async function buildReplyContext(
     mentorTaskGoal: mentorTask?.goal,
     ideMentorEvidence,
   };
-  if (newsOnly) {
-    runtimeContext = {
-      proactive: true,
-      eventDescription: options.eventDescription,
-      initiativeAnchor: options.newsItem?.title,
-      softInitiativeAnchor: true,
-      mood: moodPrompt,
-      relationship: runtimeContext.relationship,
-      relationshipToneConstraints: runtimeContext.relationshipToneConstraints,
-      attention: runtimeContext.attention,
-      routine: runtimeContext.routine,
-      scene: runtimeContext.scene,
-      responseMode,
-      initiativeKind: "news_comment",
-      proactiveReplyTone: "smalltalk",
-      responseLength: "short",
-      avoidPhrases: runtimeContext.avoidPhrases,
-      emotionGuidance: runtimeContext.emotionGuidance,
-      ariTone: runtimeContext.ariTone,
-      tonePreferences: runtimeContext.tonePreferences,
-      newsContext: runtimeContext.newsContext,
-    };
-  }
-  const fittedBundle = buildTrimmedPromptContext(newsOnly ? [] : baseHistory, runtimeContext, settings);
+  const fittedBundle = buildTrimmedPromptContext(baseHistory, runtimeContext, settings);
   const fittedHistory = fittedBundle.fittedHistory;
   runtimeContext = fittedBundle.runtimeContext;
   if (fittedBundle.trimNotes.length) {

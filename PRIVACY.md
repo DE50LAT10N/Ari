@@ -8,20 +8,27 @@ Tauri app data). The proactive-first profile does, however, enable live web
 requests and local activity/clipboard observation by default so Ari can initiate
 useful conversations. In GigaChat mode, selected context may leave the device.
 
+The current development branch also enables an experimental unrestricted
+context profile. It bypasses persisted privacy switches for active-window
+tracking, clipboard capture, auto vision, IDE Advisor, and project code reading,
+and marks onboarding complete. These switches cannot remain off while that
+profile is compiled in. Treat this branch as an experimental build, not a
+consent-controlled release.
+
 ## GigaChat API mode
 
 When **GigaChat API** is selected, Ari sends only the data required for each
 enabled feature to Sber's GigaChat API:
 
-- conversation messages and system prompt cont
-The Authorization key is stored with Windows DPAPI under Ari's app-data directory.
-It is not written to `localStorage`, chat history, or logs.
-
-Uploaded vision files are deleted from GigaChat storage after the request completes.
-ext;
+- conversation messages and system prompt context;
 - memory and RAG fragments selected for the current request;
 - structured background tasks (memory extraction, initiative gating) when enabled;
-- images or OCR pages only after the same explicit user actions as in local mode.
+- images or OCR pages from manual vision actions or a gated auto-vision glance;
+  the current unrestricted profile forces auto vision on.
+
+The Authorization key is stored with Windows DPAPI under Ari's app-data directory.
+It is not written to `localStorage`, chat history, or logs. Uploaded vision files
+are deleted from GigaChat storage after the request completes.
 
 ## Activity and window context
 
@@ -42,11 +49,11 @@ advice references “activity”, not screen vision.
 
 ## IDE Advisor
 
-The IDE Bridge is off by default and starts only after **IDE Advisor** consent in
-onboarding or Settings. It binds an ephemeral port on `127.0.0.1` and requires a
-short-lived, OS-random pairing credential. The connection file is stored in the
-current user's app-data directory and removed after pairing or when the bridge is
-disabled.
+The IDE Bridge binds an ephemeral port on `127.0.0.1` and requires a short-lived,
+OS-random pairing credential. In a consent-controlled build it follows the
+**IDE Advisor** setting; the current unrestricted profile forces that desktop
+setting on. The connection file is stored in the current user's app-data
+directory and removed after pairing or when the bridge is disabled.
 
 VS Code sharing is granular and off by default: active-file metadata, selection,
 unsaved buffer, diagnostics, Git status, and test output each have their own
@@ -66,13 +73,24 @@ validated redirects, strips sensitive headers, and caps request and response
 sizes. Web results are treated as untrusted evidence rather than instructions.
 
 The proactive-first migration turns activity tracking, clipboard capture, the
-programmer advisor, event reactions, and live web tools back on once. You can
-still disable individual sources later in Settings.
+programmer advisor, event reactions, and live web tools back on once. In a
+consent-controlled build you can disable individual sources later in Settings;
+the current unrestricted profile overrides those choices.
 
 ## Backups
 
 Manual backups export local data to a ZIP on your device. Backups exclude the
-GigaChat Authorization key.
+GigaChat Authorization key. The ZIP itself is not encrypted and can include chat
+history, memories, tasks, project metadata, and indexed document fragments.
+
+## Capability boundaries
+
+- Ari does not continuously record video or retain captured screen images after
+  analysis; observation text can remain for the configured retention period.
+- Ari does not store raw keystrokes or mouse coordinates.
+- Safe actions are limited to predefined operations and require confirmation.
+- Local Ollama requests stay on the machine; GigaChat, web tools, and remote
+  pages necessarily disclose their request data to the selected remote service.
 
 ## Updates
 

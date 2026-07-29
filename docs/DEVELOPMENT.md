@@ -74,11 +74,18 @@ desktop-character/
 ## Release and signing
 
 1. Align version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`.
-2. `npm run smoke` and `npm run test:retrieval`.
-3. Manual UX checklist (see README release checklist).
-4. `npm run tauri build -- --bundles nsis`.
-5. Sign installer; publish artifacts.
-6. Auto-updater: requires Tauri signing keys + `latest.json` (disabled by default).
+2. Run `npm run smoke`, `npm run qa:acceptance`, and `npm run test:retrieval`.
+3. Run the relevant scenarios from [MANUAL_QA_CHECKLIST.md](MANUAL_QA_CHECKLIST.md),
+   including window resizing, task board, providers, privacy controls, and vision.
+4. Fully restart `npm run tauri dev` after changing Tauri capabilities or native
+   commands.
+5. Build the installer with `npm run tauri build -- --bundles nsis`.
+6. Verify the installer on a clean Windows user profile.
+7. Sign the installer and publish the artifacts.
+8. Keep the auto-updater disabled until a real Tauri updater key pair and signed
+   `latest.json` are configured. Never publish a release with placeholder keys.
+
+Installation and local build instructions live in [INSTALLATION.md](INSTALLATION.md).
 
 ## Sprite validation
 

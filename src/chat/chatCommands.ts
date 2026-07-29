@@ -108,6 +108,7 @@ import { wrapCommandReply } from "./commandCharacterWrap";
 import { tryHandleTaskChatCommandAsync } from "./taskChatParse";
 import { ensureGoalForFocus, getCurrentGoal, updateGoal } from "../tasks/goalLedger";
 import type { CharacterMood } from "../character/mood";
+import type { ActiveWindowInfo } from "../platform/activeWindow";
 
 export type ChatCommandResult = {
   handled: true;
@@ -139,6 +140,7 @@ export async function tryHandleChatCommand(
   rawInput: string,
   settings?: AppSettings,
   mood?: CharacterMood,
+  _activeWindow?: ActiveWindowInfo | null,
 ): Promise<ChatCommandOutcome> {
   const input = rawInput.trim();
   const lower = normalize(input);

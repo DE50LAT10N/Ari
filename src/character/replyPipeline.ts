@@ -199,8 +199,6 @@ export function shouldRetryReply(validation: OocValidationResult): boolean {
       "proactive quality",
       "proactive meta commentary",
       "advice novelty",
-      "news grounding",
-      "news unsupported detail",
     ]);
 }
 
@@ -265,9 +263,6 @@ export function buildCorrectionUserMessage(
   }
   if (issues.includes("RAG claim without fragments")) {
     lines.push("Не ссылайся на документы без RAG-фрагментов.");
-  }
-  if (issues.includes("news grounding") || issues.includes("news unsupported detail")) {
-    lines.push("Оставь ровно один факт из переданной новости, назови издателя и не добавляй отсутствующие имена, числа или даты. Это смолток, не совет и не дайджест.");
   }
   if (issues.includes("evasive reply")) {
     lines.push(

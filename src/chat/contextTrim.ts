@@ -78,7 +78,6 @@ type ShrinkableStringKey =
   | "conversationMemory"
   | "moodTrigger"
   | "liveToolContext"
-  | "newsContext"
   | "ariTone"
   | "tonePreferences"
   | "userPreferences"
@@ -112,7 +111,6 @@ const SHRINKABLE_STRING_KEYS: readonly ShrinkableStringKey[] = [
   "conversationMemory",
   "moodTrigger",
   "liveToolContext",
-  "newsContext",
   "ariTone",
   "tonePreferences",
   "userPreferences",

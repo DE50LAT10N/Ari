@@ -1,6 +1,6 @@
 # Ari advisor simulation report
 
-Generated: 2026-07-15T10:17:47.308Z
+Generated: 2026-07-16T13:55:24.641Z
 
 | Scenario | Expected | Actual | Initiative | Value/Risk | Flags | Topics |
 |----------|----------|--------|------------|------------|-------|--------|

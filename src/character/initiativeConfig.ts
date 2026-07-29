@@ -96,8 +96,8 @@ export function initiativeRiskTolerance(settings: AppSettings): number {
 }
 
 export function dailyInitiativeKindCap(
-  kind: InitiativeKind,
+  _kind: InitiativeKind,
   _settings: AppSettings,
 ): number {
-  return kind === "news_comment" ? 3 : UNLIMITED_DAILY;
+  return UNLIMITED_DAILY;
 }

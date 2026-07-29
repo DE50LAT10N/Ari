@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 export type HttpFetchResponse = {
   status: number;
   body: string;
+  /** Final URL after safe redirects (when provided by the native fetch). */
+  finalUrl?: string;
 };
 
 export async function httpFetch(

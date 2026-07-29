@@ -96,7 +96,7 @@ Pomodoro, focus, memory, reminders, vision, chat commands, reviews.
 
 Index `.txt`, `.md`, `.json`, `.pdf`, images; vectors in IndexedDB; up to `ragTopK` chunks per reply.
 
-### Active window (opt-in)
+### Active window context
 
 Foreground process name + window title; optional allowlist. No keystrokes.
 
@@ -106,9 +106,15 @@ Foreground process name + window title; optional allowlist. No keystrokes.
 - **Advisor**: aggregates file focus, queries, errors → break/debug/refocus advice and dynamic check-in topics.
 - Legacy **clipboard error notes** toggle still adds stack traces to working memory.
 
-### IDE Advisor (opt-in)
+### IDE Advisor
 
-The loopback-only IDE Bridge starts only after separate consent. The VS Code client can share the active file, selection, unsaved buffer, diagnostics, Git state, and test state; every optional source is disabled until enabled in VS Code. Ari validates revision order, freshness, provenance, and content hashes before using the bounded snapshot as untrusted mentor evidence. See [IDE_BRIDGE.md](IDE_BRIDGE.md).
+The loopback-only IDE Bridge can receive the active file, selection, unsaved
+buffer, diagnostics, Git state, and test state from the VS Code client; every
+individual VS Code source remains disabled until enabled in the extension. Ari
+validates revision order, freshness, provenance, and content hashes before using
+the bounded snapshot as untrusted mentor evidence. The current experimental
+unrestricted profile forces the desktop-side bridge switch on. See
+[IDE_BRIDGE.md](IDE_BRIDGE.md).
 
 ## Vision
 
@@ -118,7 +124,8 @@ Modes: overview, error hunt, OCR, explain UI, region select, two-capture compare
 
 Observation text persists 0–120 minutes without keeping the image.
 
-Auto vision glance when enabled and gated.
+Auto vision glance is gated by activity and quiet-mode checks. It is forced on
+by the current experimental unrestricted profile.
 
 ## Character and voice
 
@@ -157,7 +164,9 @@ Export/import ZIP: settings, chat, memory, tasks, relationship, mood, RAG metada
 
 ## Onboarding
 
-First-run wizard: provider, name, tone, opt-in toggles, Companion preset.
+First-run wizard: provider, name, tone, context toggles, Companion preset. The
+current experimental unrestricted profile marks onboarding complete and skips
+this wizard.
 
 ## Chat help
 

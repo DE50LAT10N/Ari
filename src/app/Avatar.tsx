@@ -30,7 +30,7 @@ function formatThoughtText(thought: string): string {
   return thought.replace(/^\*+|\*+$/g, "").trim();
 }
 
-type AvatarQuickAction = "focus" | "hide" | "news";
+type AvatarQuickAction = "focus" | "hide";
 
 type AvatarProps = {
   onClick: () => void;
@@ -492,16 +492,6 @@ export function Avatar({
               }}
             >
               Фокус
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onQuickAction?.("news");
-                setContextMenu(null);
-              }}
-            >
-              Что нового?
             </button>
             <button
               type="button"

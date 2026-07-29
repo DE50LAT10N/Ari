@@ -27,13 +27,6 @@ export type ReplyValidationContext = {
   recentAssistantReplies?: string[];
   moodArchetype?: string;
   proactiveInitiativeMove?: string;
-  newsEvidence?: {
-    title: string;
-    summary: string;
-    excerpt: string;
-    publisher: string;
-    publishedAt: number;
-  };
 };
 
 const CONVERSATIONAL_MODES = new Set<ResponseMode>([
@@ -95,8 +88,6 @@ export const REPLY_VALIDATION_ISSUES = [
   "thin-context generic",
   "missing clipboard quote",
   "missing fact quote",
-  "news grounding",
-  "news unsupported detail",
 ] as const;
 
 export type ReplyValidationIssue = (typeof REPLY_VALIDATION_ISSUES)[number];
@@ -209,30 +200,6 @@ function hasEvidenceOverlap(reply: string, evidence: readonly string[]): boolean
     }
   }
   return false;
-}
-
-function unsupportedNewsDetails(reply: string, evidence: string): boolean {
-  const normalizedEvidence = evidence.normalize("NFKC").toLocaleLowerCase("ru-RU");
-  const dateWords = reply.match(/\b(?:сегодня|вчера|завтра|понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье|январ[ья]|феврал[ья]|март[ае]?|апрел[ья]|ма[йя]|июн[ья]|июл[ья]|август[ае]?|сентябр[ья]|октябр[ья]|ноябр[ья]|декабр[ья])\b/giu) ?? [];
-  if (dateWords.some((word) => !normalizedEvidence.includes(word.toLocaleLowerCase("ru-RU")))) return true;
-  const properNames = [...reply.matchAll(/\b(?:[A-ZА-ЯЁ]{2,}|[A-Z][a-z]+[A-Z][A-Za-z]*|[A-Z][a-z]{2,})\b/g)];
-  return properNames.some((match) => {
-    const name = match[0];
-    const before = reply.slice(0, match.index ?? 0);
-    const startsSentence = !before.trim() || /[.!?]\s*$/.test(before);
-    return !startsSentence && !normalizedEvidence.includes(name.toLocaleLowerCase("ru-RU"));
-  });
-}
-
-function hasPublisherAttribution(reply: string, publisher: string): boolean {
-  const replyWords = new Set(
-    reply.normalize("NFKC").toLocaleLowerCase("ru-RU").match(/[\p{L}\p{N}]{3,}/gu) ?? [],
-  );
-  const publisherWords = publisher
-    .normalize("NFKC")
-    .toLocaleLowerCase("ru-RU")
-    .match(/[\p{L}\p{N}]{3,}/gu) ?? [];
-  return publisherWords.some((word) => replyWords.has(word));
 }
 
 const EVASIVE_REPLY_PATTERN =
@@ -424,30 +391,6 @@ export function validateCharacterReply(
     )
   ) {
     issues.push(context.proactive ? "duplicate proactive reply" : "duplicate reply");
-  }
-  if (context.newsEvidence) {
-    const evidence = context.newsEvidence;
-    const newsSentences = reply
-      .replace(/<emotion>[\s\S]*?<\/emotion>/gi, " ")
-      .split(/[.!?]+/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (
-      !hasEvidenceOverlap(reply, [evidence.title, evidence.summary, evidence.excerpt]) ||
-      !hasPublisherAttribution(reply, evidence.publisher) ||
-      newsSentences.length > 2 ||
-      /\?|(?:^|\s)(?:попробуй|стоит|нужно|следует|можешь|советую|рекомендую|открой|проверь)(?:\s|[,.!]|$)/iu.test(reply)
-    ) {
-      issues.push("news grounding");
-    }
-    const replyDetails = reply.match(/\b\d+(?:[.,]\d+)?\b/g) ?? [];
-    const evidenceText = `${evidence.title} ${evidence.summary} ${evidence.excerpt} ${evidence.publishedAt}`;
-    if (
-      replyDetails.some((detail) => !evidenceText.includes(detail)) ||
-      unsupportedNewsDetails(reply, evidenceText)
-    ) {
-      issues.push("news unsupported detail");
-    }
   }
   return { valid: issues.length === 0, issues };
 }
