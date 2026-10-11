@@ -284,6 +284,34 @@ button {
   animation: idle-sigh-kf 2.8s ease-in-out;
 }
 
+@keyframes character-beat-perk-kf {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-5px) scale(1.018); }
+}
+
+@keyframes character-beat-nod-kf {
+  0%, 100% { transform: rotate(0); }
+  40% { transform: rotate(1.8deg) translateY(2px); }
+}
+
+@keyframes character-beat-lean-kf {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  45% { transform: translateX(-5px) rotate(-1.2deg); }
+}
+
+@keyframes character-beat-celebrate-kf {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-8px) scale(1.035); }
+  60% { transform: translateY(-2px) scale(0.99); }
+}
+
+.avatar-stage.character-beat-perk { animation: character-beat-perk-kf 1.4s ease-in-out; }
+.avatar-stage.character-beat-nod { animation: character-beat-nod-kf 1.5s ease-in-out; }
+.avatar-stage.character-beat-lean { animation: character-beat-lean-kf 1.8s ease-in-out; }
+.avatar-stage.character-beat-sigh { animation: idle-sigh-kf 2.8s ease-in-out; }
+.avatar-stage.character-beat-celebrate { animation: character-beat-celebrate-kf 1.6s ease-in-out; }
+.avatar-stage.character-beat-watch { animation: idle-look-kf 2.6s ease-in-out; }
+
 .desktop-character[data-sprite-set="night"] .avatar-image.active {
   filter: brightness(0.88) saturate(0.82) hue-rotate(-8deg);
 }
@@ -3272,11 +3300,78 @@ button {
 .ari-task-board-focus,
 .ari-task-board-goals,
 .ari-task-board-now,
+.ari-task-board-today,
+.ari-task-board-habits,
 .ari-task-board-proposed,
 .ari-task-board-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.ari-task-board-today,
+.ari-task-board-habits {
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid rgb(255 255 255 / 9%);
+}
+
+.ari-task-board-intention {
+  color: rgb(226 205 255);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ari-task-board-plan-task {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
+  line-height: 1.3;
+}
+
+.ari-task-board-plan-meta,
+.ari-task-board-habit small {
+  display: block;
+  color: rgb(238 232 255 / 58%);
+  font-size: 10px;
+}
+
+.ari-task-board-habit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+}
+
+.ari-task-board-habit.checked {
+  opacity: 0.72;
+}
+
+.ari-task-board-session-result {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 9px;
+  background: rgb(122 84 190 / 14%);
+  border: 1px solid rgb(170 130 255 / 24%);
+}
+
+.ari-task-board-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ari-task-board-result-actions button {
+  border: 1px solid rgb(255 255 255 / 14%);
+  background: rgb(255 255 255 / 7%);
+  color: inherit;
+  border-radius: 7px;
+  padding: 3px 7px;
+  cursor: pointer;
+  font-size: 11px;
 }
 
 .ari-task-board-goal {

@@ -8,7 +8,12 @@ export type InitiativeKind =
   | "quiet_presence"
   | "screen_glance"
   | "process_advice"
-  | "distraction_nudge";
+  | "distraction_nudge"
+  | "day_plan"
+  | "habit_check"
+  | "focus_support"
+  | "celebration"
+  | "day_review";
 
 const LAST_KIND_KEY = "desktop-character.initiative-kind-times.v1";
 
@@ -29,6 +34,11 @@ const cooldowns: Record<InitiativeKind, number> = {
   screen_glance: 25 * 60_000,
   process_advice: 20 * 60_000,
   distraction_nudge: 10 * 60_000,
+  day_plan: 18 * 60 * 60_000,
+  habit_check: 25 * 60_000,
+  focus_support: 20 * 60_000,
+  celebration: 20 * 60_000,
+  day_review: 18 * 60 * 60_000,
 };
 
 export function classifyInitiativeKind(description: string): InitiativeKind {
@@ -95,5 +105,10 @@ export function describeInitiativeKind(kind: InitiativeKind): string {
       "мягкий совет по текущему рабочему процессу на основе кратковременной памяти",
     distraction_nudge:
       "мягкое напоминание вернуться к фокусу во время помодоро, без нравоучений",
+    day_plan: "утреннее согласование трёх главных дел и намерения дня",
+    habit_check: "требовательная, но уважительная проверка договорённой привычки",
+    focus_support: "короткое присутствие во время текущей фокус-сессии",
+    celebration: "короткая живая реакция на фактически завершённую работу",
+    day_review: "вечернее закрытие дня по фактам без выдуманных достижений",
   }[kind];
 }

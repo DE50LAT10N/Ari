@@ -115,8 +115,10 @@ function applyRelationshipDecay(
   const decay = Math.min(0.1, (daysSince - 1) * 0.012);
   return {
     ...relationship,
-    familiarity: clampUnit(relationship.familiarity - decay * 0.55),
-    trust: clampUnit(relationship.trust - decay * 0.45),
+    // Absence can soften familiarity, but must never punish the user with a
+    // loss of trust. Productivity and affection are independent systems.
+    familiarity: clampUnit(relationship.familiarity - decay * 0.35),
+    trust: relationship.trust,
     playfulness: clampUnit(relationship.playfulness - decay * 0.35),
   };
 }
@@ -164,16 +166,21 @@ export function updateRelationshipAfterExchange(
     );
   const hostileLanguage =
     /(заткнись|тупая|бесполезная|ненавижу|отвали)/i.test(userMessage);
+  const meaningfulExchange =
+    personalDisclosure ||
+    warmLanguage ||
+    compliment ||
+    userMessage.trim().length >= 80;
 
   return saveRelationship({
     familiarity:
       current.familiarity +
-      0.008 +
+      (meaningfulExchange ? 0.008 : 0.001) +
       (personalDisclosure ? 0.018 : 0) +
       (compliment ? 0.01 : 0),
     trust:
       current.trust +
-      (personalDisclosure ? 0.02 : 0.005) +
+      (personalDisclosure ? 0.02 : meaningfulExchange ? 0.004 : 0.001) +
       (warmLanguage ? 0.015 : 0) +
       (compliment ? 0.012 : 0) -
       (hostileLanguage ? 0.03 : 0),

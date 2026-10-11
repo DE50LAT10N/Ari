@@ -1871,6 +1871,74 @@ export function SettingsPanel({
         )}
         <div className="settings-section-heading compact">
           <div>
+            <strong>Контроль договорённостей</strong>
+            <span>Тон и границы напоминаний о привычках и фокусе.</span>
+          </div>
+        </div>
+        <label className="settings-field">
+          <span>Тон контроля</span>
+          <select
+            value={settings.accountabilityTone}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                accountabilityTone: event.currentTarget
+                  .value as AppSettings["accountabilityTone"],
+              })
+            }
+          >
+            <option value="gentle">Мягкий</option>
+            <option value="teasing">С поддразниванием</option>
+            <option value="strict">Строгий</option>
+          </select>
+        </label>
+        <NumberSetting
+          label="Повторов напоминания"
+          value={settings.habitMaxReminders}
+          min={0}
+          max={5}
+          step={1}
+          onChange={(habitMaxReminders) =>
+            onChange({ ...settings, habitMaxReminders })
+          }
+        />
+        <div className="settings-grid two-columns">
+          <NumberSetting
+            label="Контроль с, час"
+            value={settings.accountabilityStartHour}
+            min={0}
+            max={23}
+            step={1}
+            onChange={(accountabilityStartHour) =>
+              onChange({ ...settings, accountabilityStartHour })
+            }
+          />
+          <NumberSetting
+            label="Контроль до, час"
+            value={settings.accountabilityEndHour}
+            min={0}
+            max={23}
+            step={1}
+            onChange={(accountabilityEndHour) =>
+              onChange({ ...settings, accountabilityEndHour })
+            }
+          />
+        </div>
+        <label className="settings-field">
+          <span>Темы без давления</span>
+          <input
+            value={settings.accountabilityBlockedTopics}
+            placeholder="здоровье, семья — через запятую"
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                accountabilityBlockedTopics: event.currentTarget.value,
+              })
+            }
+          />
+        </label>
+        <div className="settings-section-heading compact">
+          <div>
             <strong>Сценарии (packs)</strong>
             <span>Локальные наборы реакций Ari для разных режимов.</span>
           </div>

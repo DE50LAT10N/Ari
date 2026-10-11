@@ -40,9 +40,9 @@ import {
 } from "../platform/userActivity";
 import {
   loadPomodoroState,
-  tickPomodoro,
   type PomodoroState,
 } from "../character/pomodoro";
+import { useProductivityRuntime } from "./useProductivityRuntime";
 import { getActiveWindowContext, type ActiveWindowInfo } from "../platform/activeWindow";
 import { loadSettings, normalizeSettings, saveSettings } from "../settings/appSettings";
 import type { CharacterEmotion, CharacterState } from "../types/character";
@@ -945,77 +945,36 @@ export function App() {
       window.removeEventListener(ADVICE_IGNORED_EVENT, handleAdviceIgnored);
   }, [applyMoodEngineEvents, applyMoodResult]);
 
-  useEffect(() => {
-    if (!settings.pomodoroEnabled) return;
-
-    const handleTick = () => {
-      const result = tickPomodoro();
-      setPomodoro(loadPomodoroState());
-
-      if (quietModeActive || characterState !== "idle") {
-        return;
-      }
-
-      if (result.kind === "support_moment") {
-        showMicroReaction({
-          id: Date.now(),
-          type: "thinking",
-          emotion: result.emotion,
-          thought: result.line,
-          durationMs: 4200,
-        });
-        void blipVoiceManager.speak(result.line, {
-          settings,
-          emotion: result.emotion,
-          pomodoro: true,
-          activeWindow: lastActiveWindow,
-          onSpeakingStart: () => setCharacterState("speaking"),
-          onSpeakingEnd: () => setCharacterState("idle"),
-        });
-        return;
-      }
-
-      if (result.kind === "phase_ended") {
-        const thought =
-          result.nextPhase === "break"
-            ? "Перерыв. Можно выдохнуть — я не тороплю."
-            : "Снова фокус. Я рядом, но не мешаю.";
-        const phaseEmotion = result.nextPhase === "break" ? "happy" : "calm";
-        setMicroReaction({
-          id: Date.now(),
-          type: "thinking",
-          emotion: phaseEmotion,
-          thought,
-          durationMs: 5000,
-        });
-        setAmbientEmotion(phaseEmotion);
-        if (microReactionTimerRef.current) {
-          window.clearTimeout(microReactionTimerRef.current);
-        }
-        microReactionTimerRef.current = window.setTimeout(
-          () => setMicroReaction(null),
-          5000,
-        );
-        void blipVoiceManager.speak(thought, {
-          settings,
-          emotion: phaseEmotion,
-          pomodoro: true,
-          activeWindow: lastActiveWindow,
-          onSpeakingStart: () => setCharacterState("speaking"),
-          onSpeakingEnd: () => setCharacterState("idle"),
-        });
-      }
-    };
-
-    const timer = window.setInterval(handleTick, 1_000);
-    return () => window.clearInterval(timer);
-  }, [
+  useProductivityRuntime({
     settings,
-    quietModeActive,
-    characterState,
-    pomodoro.phase,
-    lastActiveWindow,
-  ]);
+    forceSilent: quietModeActive || characterState !== "idle",
+    onPomodoroState: setPomodoro,
+    onBeat: ({ selection, source, habitAction }) => {
+      const habitSuffix =
+        source === "habit" && habitAction && habitAction.kind !== "none"
+          ? ` «${habitAction.habit.title}»`
+          : "";
+      const thought = selection.line ? `${selection.line}${habitSuffix}` : undefined;
+      showMicroReaction({
+        id: Date.now(),
+        type: microReactionTypeForEmotion(selection.emotion),
+        emotion: selection.emotion,
+        thought,
+        durationMs: 5000,
+        motionClass: selection.motionClass,
+      });
+      setAmbientEmotion(selection.emotion);
+      if (!thought || quietModeActive || characterState !== "idle") return;
+      void blipVoiceManager.speak(thought, {
+        settings,
+        emotion: selection.emotion,
+        pomodoro: source === "pomodoro",
+        activeWindow: lastActiveWindow,
+        onSpeakingStart: () => setCharacterState("speaking"),
+        onSpeakingEnd: () => setCharacterState("idle"),
+      });
+    },
+  });
 
   useEffect(() => {
     rendererRef.current.setScene(scene);

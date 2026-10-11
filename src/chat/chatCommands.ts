@@ -109,6 +109,7 @@ import { tryHandleTaskChatCommandAsync } from "./taskChatParse";
 import { ensureGoalForFocus, getCurrentGoal, updateGoal } from "../tasks/goalLedger";
 import type { CharacterMood } from "../character/mood";
 import type { ActiveWindowInfo } from "../platform/activeWindow";
+import { tryHandleProductivityLifecycleCommand } from "./productivityLifecycleChat";
 
 export type ChatCommandResult = {
   handled: true;
@@ -159,6 +160,11 @@ export async function tryHandleChatCommand(
       "capabilities",
       buildCapabilitiesOverview(settings ?? defaultSettings),
     );
+  }
+
+  const productivityLifecycle = tryHandleProductivityLifecycleCommand(input);
+  if (productivityLifecycle.handled) {
+    return productivityLifecycle;
   }
 
   const taskResult = await tryHandleTaskChatCommandAsync(
@@ -304,6 +310,7 @@ export async function tryHandleChatCommand(
       goal,
       plannedMinutes: settings?.pomodoroFocusMinutes ?? 25,
       breakMinutes: settings?.pomodoroBreakMinutes ?? 5,
+      linkedGoalId: linkedGoal.id,
     });
     return handled(
       "focus-start",

@@ -13,6 +13,7 @@ import {
 } from "../tasks/taskStore";
 import {
   GOALS_CHANGED_EVENT,
+  getCurrentGoal,
   loadGoals,
   setCurrentGoal,
   type Goal,
@@ -33,11 +34,28 @@ import {
   loadPomodoroState,
   pausePomodoro,
   resumePomodoro,
+  recordPomodoroOutcome,
+  requestPomodoroOutcome,
   skipPomodoroPhase,
   stopPomodoro,
   type PomodoroState,
 } from "../character/pomodoro";
 import { PomodoroCountdown } from "./PomodoroCountdown";
+import {
+  DAILY_PLAN_CHANGED_EVENT,
+  getDailyPlan,
+  upsertDailyPlan,
+  type DailyPlan,
+} from "../productivity/dailyPlanStore";
+import {
+  HABITS_CHANGED_EVENT,
+  completeHabit,
+  getHabitsForDate,
+  skipHabit,
+  type Habit,
+  type HabitCheck,
+  type HabitProgress,
+} from "../productivity/habitStore";
 
 type AriTaskBoardProps = {
   chatOpen: boolean;
@@ -56,6 +74,12 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
   const [next, setNext] = useState<Task | null>(null);
   const [focus, setFocus] = useState<FocusSession | null>(null);
   const [pomodoro, setPomodoro] = useState<PomodoroState>(loadPomodoroState());
+  const [dailyPlan, setDailyPlan] = useState<DailyPlan | null>(null);
+  const [todayHabits, setTodayHabits] = useState<Array<{
+    habit: Habit;
+    check: HabitCheck | null;
+    progress: HabitProgress;
+  }>>([]);
   const [draft, setDraft] = useState("");
   const [stepDraft, setStepDraft] = useState("");
 
@@ -69,6 +93,8 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
     setFocus(session);
     setStepDraft(session?.currentStep ?? "");
     setPomodoro(loadPomodoroState());
+    setDailyPlan(getDailyPlan());
+    setTodayHabits(getHabitsForDate());
   }, []);
 
   useEffect(() => {
@@ -80,6 +106,9 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
       "ari-focus-session-changed",
       "ari-focus-session-ended",
       "ari-memory-inbox-changed",
+      DAILY_PLAN_CHANGED_EVENT,
+      HABITS_CHANGED_EVENT,
+      "ari-productivity-events-changed",
     ];
     for (const name of events) {
       window.addEventListener(name, refresh);
@@ -93,10 +122,13 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
     };
   }, [refresh]);
 
-  const badge = countProposedTasks() + countOpenTasks();
+  const pendingHabits = todayHabits.filter(({ check }) => !check).length;
+  const badge = countProposedTasks() + countOpenTasks() + pendingHabits;
   const focusActive = Boolean(focus && !focus.endedAt);
   const showFocusPanel = focusActive || pomodoro.phase !== "idle";
-  const visible = !chatOpen && (badge > 0 || showFocusPanel || goals.length > 0);
+  const visible = !chatOpen && (
+    badge > 0 || showFocusPanel || goals.length > 0 || Boolean(dailyPlan) || todayHabits.length > 0
+  );
 
   useEffect(() => {
     if (visible && !wasVisibleRef.current) {
@@ -169,6 +201,18 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
     );
   };
 
+  const startFocusForTask = (task: Task) => {
+    const settings = loadSettings();
+    startProductivityFocus({
+      goal: task.title,
+      plannedMinutes: settings.pomodoroFocusMinutes,
+      breakMinutes: settings.pomodoroBreakMinutes,
+      linkedTaskId: task.id,
+      linkedGoalId: task.goalId,
+    });
+    refresh();
+  };
+
   return (
     <aside
       ref={boardRef}
@@ -192,6 +236,42 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
           {expanded ? "▾" : "▸"}
         </button>
       </div>
+
+      {dailyPlan && (
+        <div className="ari-task-board-today">
+          <div className="ari-task-board-section-label">Сегодня</div>
+          {dailyPlan.intention && (
+            <div className="ari-task-board-intention">{dailyPlan.intention}</div>
+          )}
+          {dailyPlan.topTaskIds.map((taskId) => {
+            const task = tasks.find((candidate) => candidate.id === taskId) ??
+              loadTasks({ includeDone: true }).find((candidate) => candidate.id === taskId);
+            if (!task) return null;
+            return (
+              <div className="ari-task-board-plan-task" key={task.id}>
+                <span>{task.status === "done" ? "✓" : "•"}</span>
+                <span>{task.title}</span>
+              </div>
+            );
+          })}
+          <span className="ari-task-board-plan-meta">
+            План: {dailyPlan.expectedFocusSessions} фокус-сесс.
+          </span>
+        </div>
+      )}
+
+      {!dailyPlan && next && (
+        <button
+          type="button"
+          className="ari-task-board-mini-btn"
+          onClick={() => {
+            upsertDailyPlan({ topTaskIds: [next.id] });
+            refresh();
+          }}
+        >
+          Сделать «{next.title.slice(0, 44)}» главным на сегодня
+        </button>
+      )}
 
       {(focusActive || pomodoro.phase !== "idle") && (
         <div className="ari-task-board-focus">
@@ -256,6 +336,32 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
               </div>
             </div>
           )}
+          {pomodoro.pendingOutcome && (
+            <div className="ari-task-board-session-result">
+              <span>Итог сессии?</span>
+              <div className="ari-task-board-result-actions">
+                <button type="button" onClick={() => {
+                  recordPomodoroOutcome("completed");
+                  if (focusActive) endFocusSession("completed");
+                  refresh();
+                }}>Готово</button>
+                <button type="button" onClick={() => {
+                  recordPomodoroOutcome("partial");
+                  if (focusActive) endFocusSession("partial");
+                  refresh();
+                }}>Частично</button>
+                <button type="button" onClick={() => {
+                  recordPomodoroOutcome("abandoned");
+                  if (focusActive) endFocusSession("abandoned");
+                  refresh();
+                }}>Сорвалось</button>
+                <button type="button" onClick={() => {
+                  recordPomodoroOutcome("extended", { extendMinutes: 5 });
+                  refresh();
+                }}>+5 мин</button>
+              </div>
+            </div>
+          )}
           {!focusActive && (
             <button
               type="button"
@@ -266,6 +372,7 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
                   goal: "Фокус",
                   plannedMinutes: settings.pomodoroFocusMinutes,
                   breakMinutes: settings.pomodoroBreakMinutes,
+                  linkedGoalId: getCurrentGoal()?.id,
                 });
                 refresh();
               }}
@@ -278,13 +385,50 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
               type="button"
               className="ari-task-board-mini-btn"
               onClick={() => {
-                endFocusSession("completed");
+                requestPomodoroOutcome();
+                onSpeakAbout?.("Как закончилась сессия: готово, частично, сорвалось или ещё пять минут?");
                 refresh();
               }}
             >
               Завершить
             </button>
           )}
+        </div>
+      )}
+
+      {todayHabits.length > 0 && (
+        <div className="ari-task-board-habits">
+          <div className="ari-task-board-section-label">Привычки</div>
+          {todayHabits.slice(0, expanded ? 10 : 3).map(({ habit, check, progress }) => (
+            <div className={`ari-task-board-habit${check ? " checked" : ""}`} key={habit.id}>
+              <button
+                type="button"
+                className="ari-task-board-item-text"
+                onClick={() => onSpeakAbout?.(
+                  check
+                    ? `Привычка «${habit.title}»: ${check.outcome}. Серия ${progress.currentStreak}.`
+                    : `Проверка привычки «${habit.title}». Сделано или называем причину?`,
+                )}
+              >
+                <span>{check?.outcome === "done" ? "✓ " : check ? "— " : "○ "}</span>
+                {habit.title}
+                <small>серия {progress.currentStreak}</small>
+              </button>
+              {!check && (
+                <div className="ari-task-board-item-actions">
+                  <button type="button" title="Готово" onClick={() => {
+                    completeHabit(habit.id);
+                    refresh();
+                  }}>✓</button>
+                  <button type="button" title="Пропустить и объяснить" onClick={() => {
+                    skipHabit(habit.id);
+                    onSpeakAbout?.(`Пропуск «${habit.title}» записан. Причина?`);
+                    refresh();
+                  }}>—</button>
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -346,6 +490,14 @@ export function AriTaskBoard({ chatOpen, onSpeakAbout }: AriTaskBoardProps) {
                 ) : null}
               </button>
               <div className="ari-task-board-item-actions">
+                <button
+                  type="button"
+                  aria-label={`Начать фокус: ${task.title}`}
+                  onClick={() => startFocusForTask(task)}
+                  title="Начать фокус"
+                >
+                  ▶
+                </button>
                 <button
                   type="button"
                   aria-label={`Отметить выполненным: ${task.title}`}

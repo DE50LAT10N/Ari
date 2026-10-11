@@ -27,6 +27,7 @@ export type MicroReaction = {
   emotion?: CharacterEmotion;
   thought?: string;
   durationMs?: number;
+  motionClass?: string;
 };
 
 export function derivePresenceScene({

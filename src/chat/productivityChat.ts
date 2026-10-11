@@ -89,6 +89,7 @@ export function tryHandleProductivityChatCommand(
       goal,
       plannedMinutes: minutes,
       breakMinutes: settings.pomodoroBreakMinutes,
+      linkedGoalId: linkedGoal.id,
     });
     return handled(
       "pomodoro-start",

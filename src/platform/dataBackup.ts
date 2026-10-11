@@ -26,8 +26,21 @@ import { loadPomodoroState } from "../character/pomodoro";
 import { APP_VERSION } from "./appVersion";
 import type { UserMemorySummary } from "../memory/userMemory";
 import { importMemorySummaries } from "../memory/userMemory";
+import {
+  importDailyPlans,
+  loadDailyPlans,
+} from "../productivity/dailyPlanStore";
+import {
+  importHabits,
+  loadHabitChecks,
+  loadHabits,
+} from "../productivity/habitStore";
+import {
+  importProductivityEvents,
+  loadProductivityEvents,
+} from "../memory/activityTimeline";
 
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
 
 export type BackupManifest = {
   schemaVersion: number;
@@ -101,6 +114,15 @@ export async function exportAriData(
     ),
   );
   zip.file("pomodoro.json", JSON.stringify(loadPomodoroState(), null, 2));
+  zip.file("daily-plans.json", JSON.stringify(loadDailyPlans(), null, 2));
+  zip.file(
+    "habits.json",
+    JSON.stringify({ habits: loadHabits({ includeInactive: true }), checks: loadHabitChecks() }, null, 2),
+  );
+  zip.file(
+    "productivity-events.json",
+    JSON.stringify(loadProductivityEvents({ limit: 1_000 }), null, 2),
+  );
 
   const ragChunks = await loadRagChunks();
   zip.file(
@@ -230,6 +252,25 @@ export async function importAriData(
     localStorage.setItem("desktop-character.pomodoro.v1", pomodoroRaw);
   }
 
+  const dailyPlansRaw = await zip.file("daily-plans.json")?.async("string");
+  if (dailyPlansRaw) {
+    importDailyPlans(JSON.parse(dailyPlansRaw));
+  }
+
+  const habitsRaw = await zip.file("habits.json")?.async("string");
+  if (habitsRaw) {
+    const parsed = JSON.parse(habitsRaw) as {
+      habits?: ReturnType<typeof loadHabits>;
+      checks?: ReturnType<typeof loadHabitChecks>;
+    };
+    importHabits(parsed.habits ?? [], parsed.checks ?? []);
+  }
+
+  const productivityRaw = await zip.file("productivity-events.json")?.async("string");
+  if (productivityRaw) {
+    importProductivityEvents(JSON.parse(productivityRaw));
+  }
+
   const episodesRaw = await zip.file("episodic-memory.json")?.async("string");
   if (episodesRaw) {
     await clearEpisodicMemory();
@@ -315,6 +356,11 @@ export async function resetAllLocalData(): Promise<void> {
   localStorage.removeItem("desktop-character.tasks.v1");
   localStorage.removeItem("desktop-character.tasks-migrated.v1");
   localStorage.removeItem("desktop-character.ari-memory-inbox.v1");
+  localStorage.removeItem("desktop-character.daily-plans.v1");
+  localStorage.removeItem("desktop-character.habits.v1");
+  localStorage.removeItem("desktop-character.habit-checks.v1");
+  localStorage.removeItem("desktop-character.habit-reminders.v1");
+  localStorage.removeItem("desktop-character.productivity-events.v2");
 }
 
 export async function backupBeforeUpdate(): Promise<void> {

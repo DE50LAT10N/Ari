@@ -7,6 +7,7 @@ import {
   resetInteractionAcknowledgementForTests,
   trackAssistantMessageForAcknowledgement,
 } from "../src/character/interactionAcknowledgement";
+import { isSpokenInitiativeSuppressed } from "../src/character/initiativeScoring";
 
 function setupStorage(): void {
   const storage = new Map<string, string>();
@@ -96,5 +97,24 @@ describe("interaction acknowledgement", () => {
       ignoredStreak: 0,
       lastRepairAt: 3_000,
     });
+  });
+
+  it("switches speech off for 30 minutes after two ignored initiatives", () => {
+    for (const [index, now] of [1_000, 2_000].entries()) {
+      trackAssistantMessageForAcknowledgement({
+        message: {
+          role: "assistant",
+          content: `Инициатива ${index + 1}`,
+          messageId: `p${index + 1}`,
+          proactive: true,
+        },
+        source: "proactive",
+        now,
+      });
+    }
+    const ignoredAt = 10 * 60_000;
+    pruneIgnoredAssistantMessages({ now: ignoredAt, ignoreWindowMs: 5 * 60_000 });
+    expect(isSpokenInitiativeSuppressed(ignoredAt)).toBe(true);
+    expect(isSpokenInitiativeSuppressed(ignoredAt + 31 * 60_000)).toBe(false);
   });
 });

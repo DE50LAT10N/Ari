@@ -55,6 +55,22 @@ High-confidence `task_command` intent without explicit verb also adds a task.
 | `блокеры фокуса: …` | Replace blocker list |
 | `сравни цель с todo` | Goal vs open focus tasks |
 
+## Daily plan and habits
+
+| Trigger | Behaviour |
+|---------|-----------|
+| `план дня: отчёт; письмо; тренировка` | Create or update today's three main tasks |
+| `намерение дня: закончить отчёт` | Set the day's focus intention |
+| `что сегодня`, `план на сегодня` | Show tasks and habits for today |
+| `закрой день`, `итог дня` | Close the plan and build a factual review |
+| `добавь привычку разминка с 09:00 до 11:00` | Add a local daily habit and check window |
+| `добавь привычку чтение по будням с 20:00 до 22:00` | Add a weekday habit |
+| `привычки`, `мои привычки` | List habits, windows, and current streaks |
+| `привычка готова: разминка` | Mark today's habit complete |
+| `пропусти привычку: разминка потому что был в дороге` | Skip with a reason |
+| `причина привычки разминка: …` | Explain an earlier unexplained miss |
+| `пауза привычки: разминка` | Pause a habit |
+
 ## Backlog (legacy phrasing, maps to tasks)
 
 | Trigger | Behaviour |
@@ -85,5 +101,5 @@ Write verbs (`commit`, `push`, etc.) are rejected.
 ## Notes
 
 - Commands do not consume LLM unless noted (reviews, test plan with settings).
-- Task commands update the inline **Дела** board when chat is closed.
+- Task, daily-plan, focus, and habit commands update the inline **Дела** board when chat is closed.
 - Full static reference also in repo: `docs/FEATURES.md`, `docs/ML.md`.

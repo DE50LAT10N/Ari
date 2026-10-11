@@ -1,4 +1,7 @@
-import { appendTimelineEvent } from "../memory/activityTimeline";
+import {
+  appendProductivityEvent,
+  appendTimelineEvent,
+} from "../memory/activityTimeline";
 import { notifyNew } from "./notifications";
 
 export type FocusInterruption = {
@@ -6,7 +9,7 @@ export type FocusInterruption = {
   durationSeconds: number;
 };
 
-export type FocusSessionResult = "completed" | "abandoned" | "extended";
+export type FocusSessionResult = "completed" | "partial" | "abandoned" | "extended";
 
 export type FocusTask = {
   id: string;
@@ -31,6 +34,8 @@ export type FocusSession = {
   result?: FocusSessionResult;
   recap?: string;
   linkedLoopId?: string;
+  linkedTaskId?: string;
+  linkedGoalId?: string;
   currentStep?: string;
   blockers?: string[];
   completed?: string[];
@@ -161,6 +166,11 @@ export function importFocusSessions(sessions: FocusSession[]): void {
   saveAllSessions(sessions);
 }
 
+export function invalidateFocusSessionCache(): void {
+  sessionsCache = null;
+  legacyWorkMigrated = false;
+}
+
 export function getActiveFocusSession(): FocusSession | null {
   migrateLegacyWorkSessions();
   return getActiveFocusSessionInternal();
@@ -178,6 +188,8 @@ export type StartFocusSessionInput = {
   plannedMinutes: number;
   breakMinutes: number;
   bodyDoubling?: boolean;
+  linkedTaskId?: string;
+  linkedGoalId?: string;
 };
 
 export function startFocusSession(input: StartFocusSessionInput): FocusSession {
@@ -199,6 +211,8 @@ export function startFocusSession(input: StartFocusSessionInput): FocusSession {
     breakMinutes: input.breakMinutes,
     bodyDoubling: input.bodyDoubling ?? false,
     interruptions: [],
+    linkedTaskId: input.linkedTaskId,
+    linkedGoalId: input.linkedGoalId,
   };
 
   const sessions = loadAllSessions();
@@ -209,6 +223,16 @@ export function startFocusSession(input: StartFocusSessionInput): FocusSession {
     kind: "focus",
     summary: session.goal,
     payloadRef: session.id,
+  });
+  appendProductivityEvent({
+    type: "focus_started",
+    entityType: "focus",
+    entityId: session.id,
+    summary: session.goal,
+    goalId: session.linkedGoalId,
+    taskId: session.linkedTaskId,
+    source: "runtime",
+    metadata: { plannedMinutes: session.plannedMinutes },
   });
   return session;
 }
@@ -229,6 +253,16 @@ export function recordInterruption(durationSeconds: number): void {
   if (index >= 0) {
     sessions[index] = updated;
     saveAllSessions(sessions);
+    appendProductivityEvent({
+      type: "interruption_recorded",
+      entityType: "focus",
+      entityId: session.id,
+      summary: session.goal,
+      goalId: session.linkedGoalId,
+      taskId: session.linkedTaskId,
+      source: "runtime",
+      metadata: { durationSeconds: Math.max(0, durationSeconds) },
+    });
     saveActiveId(session.id);
   }
 }
@@ -263,6 +297,20 @@ export function endFocusSession(
     kind: "focus",
     summary: `Завершено: ${ended.goal} (${result})`,
     payloadRef: ended.id,
+  });
+  appendProductivityEvent({
+    type: "focus_finished",
+    entityType: "focus",
+    entityId: ended.id,
+    summary: ended.goal,
+    goalId: ended.linkedGoalId,
+    taskId: ended.linkedTaskId,
+    outcome: result,
+    source: "runtime",
+    metadata: {
+      durationMinutes: getFocusSessionDurationMinutes(ended),
+      interruptionCount: ended.interruptions.length,
+    },
   });
   return ended;
 }

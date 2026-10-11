@@ -58,6 +58,11 @@ export type AppSettings = {
   pomodoroEnabled: boolean;
   pomodoroFocusMinutes: number;
   pomodoroBreakMinutes: number;
+  accountabilityTone: "gentle" | "teasing" | "strict";
+  habitMaxReminders: number;
+  accountabilityStartHour: number;
+  accountabilityEndHour: number;
+  accountabilityBlockedTopics: string;
   voiceStyle: VoiceStyle;
   blipVolume: number;
   blipPitch: number;
@@ -156,6 +161,11 @@ export const defaultSettings: AppSettings = {
   pomodoroEnabled: true,
   pomodoroFocusMinutes: 25,
   pomodoroBreakMinutes: 5,
+  accountabilityTone: "teasing",
+  habitMaxReminders: 2,
+  accountabilityStartHour: 8,
+  accountabilityEndHour: 22,
+  accountabilityBlockedTopics: "",
   voiceStyle: "blip",
   blipVolume: 0.35,
   blipPitch: 1.0,
@@ -329,6 +339,11 @@ export function normalizeSettings(value: unknown): AppSettings {
   next.romanceMode = oneOf(raw.romanceMode, ["disabled", "subtle", "allowed"], defaultSettings.romanceMode);
   next.nightBehavior = oneOf(raw.nightBehavior, ["quiet", "normal"], defaultSettings.nightBehavior);
   next.voiceStyle = oneOf(raw.voiceStyle, ["off", "blip"], defaultSettings.voiceStyle);
+  next.accountabilityTone = oneOf(
+    raw.accountabilityTone,
+    ["gentle", "teasing", "strict"],
+    defaultSettings.accountabilityTone,
+  );
 
   next.temperature = clampNumber(raw.temperature, defaultSettings.temperature, 0, 2);
   next.contextTokens = clampNumber(raw.contextTokens, defaultSettings.contextTokens, 1_024, 131_072, true);
@@ -345,6 +360,9 @@ export function normalizeSettings(value: unknown): AppSettings {
   next.visualMemoryMinutes = clampNumber(raw.visualMemoryMinutes, defaultSettings.visualMemoryMinutes, 0, 1_440, true);
   next.pomodoroFocusMinutes = clampNumber(raw.pomodoroFocusMinutes, defaultSettings.pomodoroFocusMinutes, 1, 180, true);
   next.pomodoroBreakMinutes = clampNumber(raw.pomodoroBreakMinutes, defaultSettings.pomodoroBreakMinutes, 1, 180, true);
+  next.habitMaxReminders = clampNumber(raw.habitMaxReminders, defaultSettings.habitMaxReminders, 0, 5, true);
+  next.accountabilityStartHour = clampNumber(raw.accountabilityStartHour, defaultSettings.accountabilityStartHour, 0, 23, true);
+  next.accountabilityEndHour = clampNumber(raw.accountabilityEndHour, defaultSettings.accountabilityEndHour, 0, 23, true);
   next.blipVolume = clampNumber(raw.blipVolume, defaultSettings.blipVolume, 0, 1);
   next.blipPitch = clampNumber(raw.blipPitch, defaultSettings.blipPitch, 0.5, 2);
   next.blipSpeed = clampNumber(raw.blipSpeed, defaultSettings.blipSpeed, 0.5, 3);
@@ -376,6 +394,11 @@ export function normalizeSettings(value: unknown): AppSettings {
   next.distractorProcessAllowlist = boundedString(raw.distractorProcessAllowlist, defaultSettings.distractorProcessAllowlist, 2_000);
   next.activityAllowlist = boundedString(raw.activityAllowlist, defaultSettings.activityAllowlist, 2_000);
   next.userName = boundedString(raw.userName, defaultSettings.userName, 120);
+  next.accountabilityBlockedTopics = boundedString(
+    raw.accountabilityBlockedTopics,
+    defaultSettings.accountabilityBlockedTopics,
+    1_000,
+  );
   next.quietModeProcess = typeof raw.quietModeProcess === "string"
     ? raw.quietModeProcess.slice(0, 260)
     : undefined;

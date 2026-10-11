@@ -49,7 +49,7 @@ Blink, mouse parallax, hover curiosity, optional UI sounds (muted at night).
 - **Attention**: listening / observing / waiting / daydreaming / sleepy.
 - **Lifecycle**: awake / drowsy / sleeping from idle + quiet mode.
 - **Self-memory**: preferred tone, stopped behaviours, phrase anti-repeat.
-- **Initiative kinds** (`InitiativeKind`): check-in, break suggestion, unfinished thread, return reaction, context comment, memory callback, process advice, distraction nudge, quiet presence, screen glance.
+- **Initiative kinds** (`InitiativeKind`): check-in, break suggestion, unfinished thread, return reaction, context comment, memory callback, process advice, distraction nudge, quiet presence, screen glance, day plan, habit check, focus support, celebration, day review.
 - **Scenarios** (separate from kinds): `first_message_today` (daily rituals → spoken as `check_in`), `reminder_due` (due tasks → `unfinished_thread`).
 - **Pacing**: local score, cooldowns, ignored-window feedback, and quiet modes without a hard daily shutdown.
 - **Honest context**: no false vision/memory/RAG claims in prompts.
@@ -58,14 +58,21 @@ Blink, mouse parallax, hover curiosity, optional UI sounds (muted at night).
 
 Unified store (`taskStore`): kinds `task`, `thread`, `reminder`, `decision`; status `proposed`, `open`, `done`, `dismissed`.
 
-**Inline task board** (when chat closed): focus session, pomodoro, now/next, proposed items, add task.
+**Inline task board** (when chat closed): today's plan, focus session, pomodoro outcome, habits, now/next, proposed items, add task.
 
 Spoken reminders for due tasks; initiative for high-priority open work.
+
+## Daily planning and habits
+
+- Daily plan with an intention, up to three main tasks, expected focus sessions, close-of-day summary, and carry-over.
+- Local habits with weekday schedules, time windows, timezone-aware checks, streaks, skips, misses, and reasons.
+- Accountability uses at most two reminders by default, then records a miss and asks for an explanation without changing relationship trust.
+- Character beats add contextual emotion/CSS motion for work start, support, breaks, results, habits, return, morning, and evening without new image assets.
 
 ## Focus and pomodoro
 
 - Focus session: goal, step, blockers, subtasks in prompts.
-- Pomodoro: focus/break/pause; body-doubling toggle.
+- Pomodoro: focus/break/pause; body-doubling toggle; explicit completed/partial/abandoned/extended outcome.
 - Quiet mode: 30 min / 1 h / until evening / per-process / manual.
 
 ## Project binder

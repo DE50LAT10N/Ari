@@ -437,7 +437,12 @@ export function resolveScenario(
       return {
         kind: "initiative",
         description,
-        initiativeKind: definition.initiativeKind,
+        initiativeKind:
+          definition.id === "first_message_today" && ctx.ritual === "morning"
+            ? "day_plan"
+            : definition.id === "first_message_today" && ctx.ritual === "evening"
+              ? "day_review"
+              : definition.initiativeKind,
         scenario,
         emotion: pickPreferredEmotion(definition),
       };

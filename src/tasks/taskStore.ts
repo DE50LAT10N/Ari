@@ -15,6 +15,7 @@ import {
   inferGoalForTaskLocally,
   inferGoalForTaskWithLlm,
 } from "./goalInference";
+import { appendProductivityEvent } from "../memory/activityTimeline";
 
 export type TaskKind = "task" | "thread" | "reminder" | "decision";
 export type TaskStatus = "proposed" | "open" | "done" | "dismissed";
@@ -177,6 +178,17 @@ export function addTask(
   if (!isDuplicateProposed) {
     tasks.unshift(task);
     saveAll(tasks);
+    if (task.status === "open") {
+      appendProductivityEvent({
+        type: "task_created",
+        entityType: "task",
+        entityId: task.id,
+        taskId: task.id,
+        goalId: task.goalId,
+        summary: task.title,
+        source: task.source === "user" ? "chat" : "runtime",
+      });
+    }
     if (task.status === "proposed") {
       notifyNew("task_proposed", task.title);
     } else if (task.status === "open") {
@@ -225,6 +237,16 @@ export function completeTask(id: string): Task | null {
   });
   if (completed) {
     recordTaskProgressForGoal(completed);
+    appendProductivityEvent({
+      type: "task_completed",
+      entityType: "task",
+      entityId: completed.id,
+      taskId: completed.id,
+      goalId: completed.goalId,
+      summary: completed.title,
+      outcome: "completed",
+      source: "board",
+    });
   }
   return completed;
 }
@@ -252,6 +274,16 @@ export async function completeTaskWithGoalInference(
   });
   if (completed) {
     recordTaskProgressForGoal(completed);
+    appendProductivityEvent({
+      type: "task_completed",
+      entityType: "task",
+      entityId: completed.id,
+      taskId: completed.id,
+      goalId: completed.goalId,
+      summary: completed.title,
+      outcome: "completed",
+      source: "board",
+    });
   }
   return completed;
 }
@@ -276,11 +308,24 @@ export function reopenTask(id: string): Task | null {
 export function snoozeTask(id: string, delayMs: number): Task | null {
   const task = getTaskById(id);
   if (!task || task.status !== "open") return null;
-  return updateTaskRecord(id, {
+  const snoozed = updateTaskRecord(id, {
     dueAt: Date.now() + Math.max(60_000, delayMs),
     reminderState: "snoozed",
     snoozeCount: (task.snoozeCount ?? 0) + 1,
   });
+  if (snoozed) {
+    appendProductivityEvent({
+      type: "task_snoozed",
+      entityType: "task",
+      entityId: snoozed.id,
+      taskId: snoozed.id,
+      goalId: snoozed.goalId,
+      summary: snoozed.title,
+      source: "board",
+      metadata: { delayMs },
+    });
+  }
+  return snoozed;
 }
 
 export function markTaskReminded(id: string): Task | null {

@@ -401,6 +401,15 @@ export function getRecentIgnoredInitiativeCount(): number {
   );
 }
 
+export function isSpokenInitiativeSuppressed(now = Date.now()): boolean {
+  const summary = getInteractionAcknowledgementSummary(now);
+  return (
+    getRecentIgnoredInitiativeCount() >= 2 &&
+    typeof summary.lastIgnoredAt === "number" &&
+    now - summary.lastIgnoredAt < 30 * 60_000
+  );
+}
+
 function initiativeTopicOverlapText(description: string): string {
   return description
     .replace(
@@ -468,7 +477,7 @@ export function scoreInitiativeLocally({
     : initiativeTopicOverlapText(description);
   const dailyCount = getDailyInitiativeCount();
   const ignoredCount = getRecentIgnoredInitiativeCount();
-  const recentlyIgnored = ignoredCount > 0;
+  const recentlyIgnored = ignoredCount >= 2;
   const recentTopics = getRecentProactiveTopics();
   const plannedCheckReady =
     /плановая проверка инициативы/.test(normalized) &&

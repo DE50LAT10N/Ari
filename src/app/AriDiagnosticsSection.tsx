@@ -67,6 +67,10 @@ import {
 import { getInteractionAcknowledgementSummary } from "../character/interactionAcknowledgement";
 import type { IdeWorkspaceSnapshot } from "../ide/protocol";
 import type { IdeBridgeNativeStatus } from "../platform/ideBridgeNative";
+import {
+  buildProductivityInsights,
+  formatProductivityInsights,
+} from "../productivity/productivityInsights";
 
 type DeskSnapshot = {
   focusSession: FocusSession | null;
@@ -270,6 +274,7 @@ export function AriDiagnosticsSection({
   const [timeline, setTimeline] = useState<string[]>([]);
   const [dailyHighlight, setDailyHighlight] = useState("");
   const [weeklyHighlight, setWeeklyHighlight] = useState("");
+  const [productivityLines, setProductivityLines] = useState<string[]>([]);
   const [advisorAngle, setAdvisorAngle] = useState<string>("—");
   const [advisorFlags, setAdvisorFlags] = useState<string>("—");
   const [advisorTopics, setAdvisorTopics] = useState<string[]>([]);
@@ -294,6 +299,7 @@ export function AriDiagnosticsSection({
       setWeeklyHighlight(
         weekly.themes[0] ?? formatWeeklyReview(weekly).split("\n")[0],
       );
+      setProductivityLines(formatProductivityInsights(buildProductivityInsights()));
       const settings = loadSettings();
       const advisorCtx = buildAdvisorContext(settings);
       const diagnostics = buildAdvisorDiagnostics(advisorCtx);
@@ -311,6 +317,9 @@ export function AriDiagnosticsSection({
       "ari-focus-session-ended",
       "ari-timeline-changed",
       "ari-tasks-changed",
+      "ari-productivity-events-changed",
+      "ari-habits-changed",
+      "ari-daily-plan-changed",
       "ari-proactive-state-changed",
       "ari-mood-timeline-changed",
     ];
@@ -741,6 +750,13 @@ export function AriDiagnosticsSection({
       )}
       {weeklyHighlight && (
         <p className="ari-desk-highlight weekly">{weeklyHighlight}</p>
+      )}
+      {productivityLines.length > 0 && (
+        <ul className="ari-desk-timeline">
+          {productivityLines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       )}
       {timeline.length > 0 && (
         <ul className="ari-desk-timeline">

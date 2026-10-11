@@ -429,7 +429,7 @@ export function Avatar({
         <span
           className={`avatar-stage${blinking ? " blinking" : ""}${
             idleClass ? ` ${idleClass}` : ""
-          }`}
+          }${microReaction?.motionClass ? ` ${microReaction.motionClass}` : ""}`}
           aria-hidden="true"
         >
           {layers.map((path, index) => (

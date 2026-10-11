@@ -10,6 +10,10 @@ export function startProductivityFocus(
   input: StartFocusSessionInput,
 ): FocusSession {
   const session = startFocusSession(input);
-  startPomodoroFocus(input.plannedMinutes, input.breakMinutes);
+  startPomodoroFocus(input.plannedMinutes, input.breakMinutes, {
+    focusSessionId: session.id,
+    taskId: input.linkedTaskId,
+    goalId: input.linkedGoalId,
+  });
   return session;
 }

@@ -1,7 +1,13 @@
 import type { CharacterEmotion } from "../types/character";
-import { appendTimelineEvent } from "../memory/activityTimeline";
+import {
+  appendProductivityEvent,
+  appendTimelineEvent,
+  type ProductivityEventOutcome,
+} from "../memory/activityTimeline";
 
 export type PomodoroPhase = "idle" | "focus" | "break" | "paused";
+export type PomodoroOutcome = "completed" | "partial" | "abandoned" | "extended";
+export const POMODORO_OUTCOME_EVENT = "ari-pomodoro-outcome";
 
 export type PomodoroState = {
   phase: PomodoroPhase;
@@ -13,6 +19,11 @@ export type PomodoroState = {
   lastSupportAt?: number;
   pausedPhase?: "focus" | "break";
   pausedRemainingMs?: number;
+  focusSessionId?: string;
+  taskId?: string;
+  goalId?: string;
+  pendingOutcome?: { focusStartedAt: number; endedAt: number };
+  lastOutcome?: { outcome: PomodoroOutcome; at: number };
 };
 
 const STORAGE_KEY = "desktop-character.pomodoro.v1";
@@ -59,6 +70,7 @@ function savePomodoroState(state: PomodoroState): void {
 export function startPomodoroFocus(
   focusMinutes = 25,
   breakMinutes = 5,
+  context: { focusSessionId?: string; taskId?: string; goalId?: string } = {},
 ): PomodoroState {
   const now = Date.now();
   const previous = loadPomodoroState();
@@ -70,11 +82,24 @@ export function startPomodoroFocus(
     phaseEndsAt: now + focusMinutes * 60_000,
     completedFocusSessions: previous.completedFocusSessions,
     lastSupportAt: now,
+    focusSessionId: context.focusSessionId,
+    taskId: context.taskId,
+    goalId: context.goalId,
   };
   savePomodoroState(state);
   appendTimelineEvent({
     kind: "pomodoro",
     summary: `Фокус ${focusMinutes} мин`,
+  });
+  appendProductivityEvent({
+    type: "pomodoro_started",
+    entityType: "pomodoro",
+    entityId: String(now),
+    summary: `Фокус ${focusMinutes} мин`,
+    goalId: context.goalId,
+    taskId: context.taskId,
+    source: "runtime",
+    metadata: { focusMinutes, breakMinutes },
   });
   return state;
 }
@@ -128,6 +153,28 @@ export function stopPomodoro(): PomodoroState {
   return state;
 }
 
+export function requestPomodoroOutcome(): PomodoroState {
+  const current = loadPomodoroState();
+  if (current.phase === "idle" || current.pendingOutcome) return current;
+  const now = Date.now();
+  const remaining = current.phaseEndsAt
+    ? Math.max(0, current.phaseEndsAt - now)
+    : current.pausedRemainingMs;
+  const state: PomodoroState = {
+    ...current,
+    phase: "paused",
+    pausedPhase: current.phase === "break" ? "break" : "focus",
+    pausedRemainingMs: remaining,
+    phaseEndsAt: undefined,
+    pendingOutcome: {
+      focusStartedAt: current.startedAt ?? now,
+      endedAt: now,
+    },
+  };
+  savePomodoroState(state);
+  return state;
+}
+
 export function skipPomodoroPhase(): PomodoroState {
   const current = loadPomodoroState();
   if (current.phase === "focus") {
@@ -148,8 +195,22 @@ function transitionToBreak(state: PomodoroState): PomodoroState {
     phaseEndsAt: now + state.breakMinutes * 60_000,
     completedFocusSessions: state.completedFocusSessions + 1,
     lastSupportAt: now,
+    pendingOutcome: {
+      focusStartedAt: state.startedAt ?? now,
+      endedAt: now,
+    },
   };
   savePomodoroState(next);
+  appendProductivityEvent({
+    type: "pomodoro_phase_changed",
+    entityType: "pomodoro",
+    entityId: String(state.startedAt ?? now),
+    summary: "Фокус завершён, начат перерыв",
+    goalId: state.goalId,
+    taskId: state.taskId,
+    source: "runtime",
+    metadata: { nextPhase: "break" },
+  });
   return next;
 }
 
@@ -163,6 +224,69 @@ function transitionToFocus(state: PomodoroState): PomodoroState {
     lastSupportAt: now,
   };
   savePomodoroState(next);
+  appendProductivityEvent({
+    type: "pomodoro_phase_changed",
+    entityType: "pomodoro",
+    entityId: String(now),
+    summary: "Перерыв завершён, начат фокус",
+    goalId: state.goalId,
+    taskId: state.taskId,
+    source: "runtime",
+    metadata: { nextPhase: "focus" },
+  });
+  return next;
+}
+
+export function recordPomodoroOutcome(
+  outcome: PomodoroOutcome,
+  options: { extendMinutes?: number } = {},
+): PomodoroState {
+  const current = loadPomodoroState();
+  const now = Date.now();
+  const eventOutcome = outcome as ProductivityEventOutcome;
+  if (outcome === "extended") {
+    const extendMinutes = Math.max(1, Math.min(30, options.extendMinutes ?? 5));
+    const next: PomodoroState = {
+      ...current,
+      phase: "focus",
+      startedAt: current.pendingOutcome?.focusStartedAt ?? current.startedAt ?? now,
+      phaseEndsAt: now + extendMinutes * 60_000,
+      pendingOutcome: undefined,
+      lastOutcome: { outcome, at: now },
+      lastSupportAt: now,
+    };
+    savePomodoroState(next);
+    window.dispatchEvent(new CustomEvent(POMODORO_OUTCOME_EVENT, { detail: { outcome } }));
+    appendProductivityEvent({
+      type: "pomodoro_finished",
+      entityType: "pomodoro",
+      entityId: String(next.startedAt),
+      summary: `Фокус продлён на ${extendMinutes} мин`,
+      outcome: eventOutcome,
+      goalId: next.goalId,
+      taskId: next.taskId,
+      source: "board",
+      metadata: { extendMinutes },
+    });
+    return next;
+  }
+  const next: PomodoroState = {
+    ...current,
+    pendingOutcome: undefined,
+    lastOutcome: { outcome, at: now },
+  };
+  savePomodoroState(next);
+  window.dispatchEvent(new CustomEvent(POMODORO_OUTCOME_EVENT, { detail: { outcome } }));
+  appendProductivityEvent({
+    type: "pomodoro_finished",
+    entityType: "pomodoro",
+    entityId: String(current.pendingOutcome?.focusStartedAt ?? current.startedAt ?? now),
+    summary: "Итог фокус-сессии",
+    outcome: eventOutcome,
+    goalId: current.goalId,
+    taskId: current.taskId,
+    source: "board",
+  });
   return next;
 }
 
@@ -252,4 +376,8 @@ export function formatPomodoroRemaining(state: PomodoroState, now = Date.now()):
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
   return `${minutes}:${rest.toString().padStart(2, "0")}`;
+}
+
+export function invalidatePomodoroCache(): void {
+  pomodoroCache = null;
 }
