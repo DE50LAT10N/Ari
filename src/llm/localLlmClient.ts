@@ -198,11 +198,13 @@ export async function completeLocalLlmJson<T>(
   settings: AppSettings,
   maxTokens = 256,
   task: ModelTask = "json",
+  signal?: AbortSignal,
 ): Promise<T> {
   const model = resolveModel(task, settings);
   const response = await fetch(`${settings.ollamaBaseUrl}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal,
     body: JSON.stringify({
       model,
       messages,
@@ -210,9 +212,9 @@ export async function completeLocalLlmJson<T>(
       think: false,
       format: "json",
       options: {
-        temperature: 0.1,
+        temperature: task === 'chat' ? settings.temperature : 0.1,
         num_predict: maxTokens,
-        num_ctx: Math.min(settings.contextTokens, 4096),
+        num_ctx: task === 'chat' ? settings.contextTokens : Math.min(settings.contextTokens, 4096),
       },
     }),
   });

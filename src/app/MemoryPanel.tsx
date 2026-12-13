@@ -22,6 +22,7 @@ import {
   type AriInboxItem,
 } from "../memory/ariInbox";
 import { logError } from "../platform/logger";
+import { loadSharedReferences, forgetSharedReference, setSharedReferenceMuted, SHARED_REFERENCES_CHANGED, type SharedReference } from "../memory/sharedReferences";
 
 type MemoryPanelProps = {
   onBack: () => void;
@@ -40,6 +41,7 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
   const [stats, setStats] = useState<UserMemoryStats>(emptyStats);
   const [newFact, setNewFact] = useState("");
   const [episodes, setEpisodes] = useState<MemoryEpisode[]>([]);
+  const [sharedReferences, setSharedReferences] = useState<SharedReference[]>([]);
   const [inbox, setInbox] = useState<AriInboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
         summaries: nextSummaries.length,
       });
       setEpisodes(nextEpisodes);
+      setSharedReferences(loadSharedReferences());
       setInbox(
         loadAriInbox().filter(
           (item) => item.kind === "memory" || item.kind === "memory_conflict",
@@ -85,10 +88,12 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
     window.addEventListener("ari-memory-changed", handleChange);
     window.addEventListener("ari-episodic-memory-changed", handleChange);
     window.addEventListener("ari-memory-inbox-changed", handleChange);
+    window.addEventListener(SHARED_REFERENCES_CHANGED, handleChange);
     return () => {
       window.removeEventListener("ari-memory-changed", handleChange);
       window.removeEventListener("ari-episodic-memory-changed", handleChange);
       window.removeEventListener("ari-memory-inbox-changed", handleChange);
+      window.removeEventListener(SHARED_REFERENCES_CHANGED, handleChange);
     };
   }, []);
 
@@ -164,7 +169,7 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
     facts.length === 0 &&
     summaries.length === 0 &&
     episodes.length === 0 &&
-    inbox.length === 0;
+    inbox.length === 0 && sharedReferences.length === 0;
 
   return (
     <div
@@ -283,9 +288,19 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
               {fact.consolidatedAt && " · в сводке"}
               {fact.supersededAt && " · заменён"}
               {fact.lastSeenAt
-                ? ` · вспоминала ${new Date(fact.lastSeenAt).toLocaleString("ru-RU")}`
+                ? ` · подтверждено ${new Date(fact.lastSeenAt).toLocaleString("ru-RU")}`
                 : ""}
             </small>
+            <details>
+              <summary>Источники факта</summary>
+              {fact.evidenceHistory?.length ? fact.evidenceHistory.map((entry, index) => (
+                <p key={index}>
+                  {entry.kind === "user_statement" ? "Сообщение пользователя" : "Ручное подтверждение"}
+                  {` · ${new Date(entry.observedAt).toLocaleString("ru-RU")}`}<br />
+                  «{entry.quote}»
+                </p>
+              )) : <p>Для этой записи источник не сохранён.</p>}
+            </details>
             <div className="memory-fact-actions">
               <button
                 type="button"
@@ -335,6 +350,10 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
           <div className="memory-episode-item" key={episode.id}>
             <strong>{episode.title}</strong>
             <p>{episode.text}</p>
+            {episode.evidenceHistory?.length ? <details>
+              <summary>Источники эпизода</summary>
+              {episode.evidenceHistory.map((entry, index) => <p key={index}>«{entry.quote}» · {new Date(entry.observedAt).toLocaleString("ru-RU")}</p>)}
+            </details> : null}
             <button
               type="button"
               onClick={() => void deleteEpisode(episode.id).then(refresh)}
@@ -346,6 +365,16 @@ export function MemoryPanel({ onBack }: MemoryPanelProps) {
       </section>
 
       <div className="memory-danger-zone">
+        <section className="memory-subsection">
+          <strong>Наши названия и шутки</strong>
+          {sharedReferences.length === 0 && <p>Пока нет общих названий. Они появляются, когда ты предлагаешь, как назвать что-то в разговоре.</p>}
+          {sharedReferences.map(entry => <div className="memory-fact-item" key={entry.id}>
+            <strong>{entry.label}</strong><p>Ты сказал: «{entry.sourceQuote}»</p>
+            <small>{entry.muted ? "Только по прямому вопросу" : "Отсылки разрешены"}</small>
+            <button type="button" onClick={() => { try { setSharedReferenceMuted(entry.id, !entry.muted); } catch { setLoadError("Не удалось изменить отсылки"); } }}>{entry.muted ? "Разрешить отсылки" : "Не вспоминать самой"}</button>
+            <button type="button" onClick={() => { try { forgetSharedReference(entry.id); } catch { setLoadError("Не удалось удалить название"); } }}>Удалить название</button>
+          </div>)}
+        </section>
         <button type="button" onClick={() => void clearUserMemory().then(refresh)}>
           Очистить факты и сводки
         </button>

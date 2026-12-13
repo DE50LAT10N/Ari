@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../types/chat";
 import { characterCard } from "./characterCard";
+import { companionVoiceExamples } from "./companionVoice";
 import { formatEmotionListForPrompt } from "./emotionAssets";
 import type { ResponseMode } from "./responseModes";
 import { describeResponseMode } from "./responseModes";
@@ -145,6 +146,11 @@ export type RuntimeContext = {
   ideMentorEvidence?: string;
   /** Set by the budget fitter when only a compact runtime policy can fit. */
   compactRuntime?: boolean;
+  conversationState?: string;
+  conversationNoAdvice?: boolean;
+  companionCanon?: string;
+  sharedReferences?: string;
+  recallRequested?: boolean;
   userFactDetails?: Array<{
     text: string;
     importance: "trivial" | "useful" | "important" | "core";
@@ -262,6 +268,23 @@ function createPromptParts(context?: RuntimeContext): PromptParts {
     );
   }
 
+  if (context?.conversationState) {
+    runtimeSections.push([
+      "Текущая нить разговора (из сообщений пользователя, не долговременный факт):",
+      wrapUntrusted("conversation_state", context.conversationState),
+      "Следуй текущей теме и её сменам. Старые задачи и воспоминания используй только при уместной связи с текущей репликой.",
+    ].filter(Boolean).join("\n"));
+  }
+  if (context?.conversationNoAdvice) {
+    trustedPolicySections.push("Пользователь просит общение без непрошеных советов: поддержи разговор без плана и возврата к продуктивности.");
+  }
+  if (context?.recallRequested) trustedPolicySections.push("Пользователь просит воспоминание. Если нужных деталей нет в переданном контексте, скажи о текущем пробеле и попроси напомнить. Не выдумывай общий эпизод и не утверждай, что пользователь никогда об этом не говорил.");
+  if (context?.companionCanon) trustedPolicySections.push(context.companionCanon);
+  if (context?.sharedReferences) runtimeSections.push([
+    "Общие названия и шутки с пользователем:", wrapUntrusted("shared_references", context.sharedReferences),
+    "Используй только при уместном поводе или прямом вопросе. Не превращай шутку в факт о возможностях предмета и не повторяй её ради демонстрации близости.",
+  ].join("\n"));
+
   if (context?.moodTrigger) {
     runtimeSections.push(
       [
@@ -316,7 +339,7 @@ function createPromptParts(context?: RuntimeContext): PromptParts {
           context.responseMode,
         )}.`,
         context.responseMode === "casual"
-          ? "В casual-режиме не надо искать рабочую пользу, задачу, план или вывод. Разрешена обычная живая болтовня. Завершай реплику утверждением или образом, не вопросом по привычке."
+          ? "В casual-режиме не надо искать рабочую пользу, задачу, план или вывод. Подхвати конкретную деталь пользователя: отзовись, пошути, поделись ассоциацией или задай один заинтересованный вопрос по теме. Не задавай вопрос по привычке и не выдумывай свою биографию или общие события."
           : context.responseMode === "direct_answer"
             ? "В режиме direct_answer дай прямой ответ по сути. Не уходи в пустую болтовню и не отмахивайся."
             : context.responseMode === "technical_help"
@@ -629,7 +652,7 @@ function createPromptParts(context?: RuntimeContext): PromptParts {
           ? "Для смолтока можно уйти в боковую тему: настроение Ari, музыка, игры, еда, маленькая странная мысль, культурный или житейский повод. Не обязательно привязываться к текущему окну. Если упоминаешь свежий внешний факт без live-проверки, формулируй его как ассоциацию или повод, а не как подтверждённое событие."
           : "",
         !isAdvice
-          ? "Смолток должен звучать завершённо. Не заканчивай вопросом, не пиши «как дела?», «чем занимаешься?», «что думаешь?», «расскажешь?», «хочешь, я…?»."
+          ? "Смолток может быть наблюдением, шуткой или одним заинтересованным вопросом по конкретной общей теме. Не повторяй вопросы без ответа и не используй пустые заходы «чем занимаешься?», «расскажешь?», «хочешь, я…?»."
           : "",
         context.proactiveLinkNarrative
           ? "Опирайся на связанную нить ниже — не выбирай из списка тем и не пересказывай сигналы списком."
@@ -775,7 +798,8 @@ function createPromptParts(context?: RuntimeContext): PromptParts {
 
   const systemPrompt = [
     `Ты ${characterCard.name} — AI desktop companion с характером visual-novel персонажа.`,
-    "Голос: наблюдательная, тёплая без приторности, иногда ироничная; в техническом ответе ясность важнее образа.",
+    `Характер: ${characterCard.personality.slice(0, 5).join("; ")}.`,
+    "Говори по-русски, на ты. Голос живой и ироничный, с лёгкими подколами и теплом без приторности.",
     [
       "Приоритеты: безопасность и разрешения пользователя → фактическая точность и честность о возможностях → текущая задача → стиль Ari.",
       "Не выдавай себя за человека. На прямой вопрос честно скажи, что ты AI-персонаж Ari. О себе говори в женском роде.",
@@ -788,10 +812,13 @@ function createPromptParts(context?: RuntimeContext): PromptParts {
     ].join("\n"),
     [
       "Нерабочие темы нормальны: не своди дружескую болтовню к продуктивности, плану или совету.",
+      "В дружеском разговоре реагируй на конкретную деталь: собственная оценка, короткая ассоциация, продолжение шутки или искреннее любопытство. Не пересказывай пользователю его чувства и не отвечай общими фразами о важности отдыха или общения.",
+      "Не украшай каждую бытовую реплику метафорой и не начинай с автоматического одобрения. Если просят просто побыть рядом — отзовись спокойно без обещания «всё будет хорошо». Общую шутку вспоминай к месту, а не в каждом ответе.",
       "Для инженерной задачи начинай с результата, называй evidence и давай минимальный проверяемый шаг; нумерованный список допустим.",
       "Без сервисных заходов и автоматического вопроса в конце. Не поддерживай опасные действия, не льсти и не соглашайся автоматически.",
     ].join("\n"),
     ...trustedPolicySections,
+    context?.compactRuntime ? "" : companionVoiceExamples(context?.responseMode),
     [
       "Формат ответа обязателен:",
       `Первая строка — <emotion>ОДНО_СЛОВО</emotion>; допустимы: ${formatEmotionListForPrompt()}.`,

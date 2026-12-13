@@ -1,5 +1,10 @@
 # Metrics, telemetry, and constants
 
+Основной агент проверяется командами `test:agent`, `test:agent-ui`, `eval:agent`.
+Состояние инструментов и успешность протокола отделяются от ручной оценки
+естественности. Старые оценки инициатив и ранжирования ниже относятся к legacy.
+Актуальные границы: [AGENT_SERVICES.md](AGENT_SERVICES.md).
+
 ## Retrieval telemetry
 
 **File:** `src/memory/retrievalTelemetry.ts`  
@@ -27,6 +32,18 @@
 **Surfaced in:** Settings → Diagnostics → retrieval section.
 
 ## Memory telemetry
+
+Fact selection does not refresh confirmation/modification dates. Optional
+`lastRetrievedAt` records explicit retrieval tracking separately and is excluded
+from relevance ranking. It does not prove that a fact was mentioned in a reply.
+
+`desktop-character.memory-callback-history.v1` stores up to 32 normalized anchors
+and send timestamps. Callback repetition cooldown: 24 hours; written after a
+nonempty memory-callback reply, never while ranking candidates.
+
+Fact selection does not refresh confirmation/modification dates. Optional
+`lastRetrievedAt` records explicit retrieval tracking separately and is excluded
+from relevance ranking. It does not prove that a fact was mentioned in a reply.
 
 **File:** `src/memory/memoryTelemetry.ts`
 
@@ -140,3 +157,5 @@ and ignored-message feedback provide pacing without silencing Ari for the day.
 ## Where to look in UI
 
 **Settings → Diagnostics:** provider status, memory counts, RAG stats, auto-commits, initiative count, suppressions, retrieval pass summary, context trims.
+
+Основной набор — 30 синтетических сцен. Сбор реальных диалогов через оценки выключен по умолчанию и остаётся необязательным архивом. Средние естественности, точности памяти и уместности вопросов используют только выставленные человеком баллы 1–5; отсутствующие оценки не заменяются нулями. Маркеры синтетических прогонов не являются оценкой естественности. Методика: [DIALOGUE_LEARNING.md](DIALOGUE_LEARNING.md).

@@ -225,7 +225,10 @@ describe("runReplyPostprocess", () => {
     await runReplyPostprocess({
       assistantIndex: 1,
       assistantMessageId: "assistant-1",
-      baseHistory: [{ role: "user", content: "Спасибо, так лучше." }],
+      baseHistory: [
+        { role: "assistant", content: "Ранее одобренная реплика." },
+        { role: "user", content: "Спасибо, так лучше." },
+      ],
       options: {},
       settings: settings(),
       activeWindow: null,
@@ -249,6 +252,8 @@ describe("runReplyPostprocess", () => {
     expect(harness.history[1]?.emotion).toBe("happy");
     expect(harness.relationship.exchanges).toBe(1);
     expect(harness.selfMemory.successfulInteractionPatterns.length).toBeGreaterThan(0);
+    expect(harness.selfMemory.successfulInteractionPatterns[0]).toContain("Ранее одобренная реплика.");
+    expect(harness.selfMemory.successfulInteractionPatterns[0]).not.toContain("Отлично, оставляю");
     expect(onMoodInteraction).toHaveBeenCalledWith("chat_positive");
   });
 });

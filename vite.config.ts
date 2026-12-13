@@ -53,6 +53,9 @@ export default defineConfig(async () => ({
     port: 1420,
     strictPort: true,
     host,
+    fs: {
+      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.ari-services/**', '**/.agents/**'],
+    },
     hmr: remoteHost
       ? {
           protocol: "ws",

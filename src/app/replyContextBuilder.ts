@@ -40,6 +40,11 @@ import {
 import type { RuntimeContext } from "../character/promptBuilder";
 import { buildMessages, buildUserBehaviorBlock } from "../character/promptBuilder";
 import { classifyResponseMode } from "../character/responseModes";
+import { deriveConversationState, describeConversationState } from "../chat/conversationState";
+import { buildRecallPlan, selectRecallContext } from "../memory/recallPlan";
+import { overlapScore, queryWordSet } from "../memory/memoryScoring";
+import { describeSharedReferences } from "../memory/sharedReferences";
+import { describeCompanionCanon } from "../character/companionCanon";
 import type { ProcessReplyOptions } from "../character/replyPipeline";
 import { describeRoutineContext } from "../character/routines";
 import { describeAriSelfMemory, type AriSelfMemory } from "../character/selfMemory";
@@ -100,6 +105,7 @@ import {
 } from "../character/taskShape";
 import {
   isExplicitTaskClose,
+  closeOpenTaskThread,
   syncOpenTaskThread,
 } from "../character/openTaskThread";
 import type { ReplyGenerationOptions } from "./replyGenerationTypes";
@@ -258,6 +264,8 @@ export async function buildReplyContext(
   throwIfContextCancelled(signal);
   const lastUserMessage =
     [...baseHistory].reverse().find(({ role }) => role === "user")?.content ?? "";
+  const conversationState = deriveConversationState(baseHistory);
+  const topicHistory = baseHistory.slice(conversationState.topicStart);
   const mentorTask =
     !options.proactive && isEngineeringRequest(lastUserMessage)
       ? createMentorTask(lastUserMessage)
@@ -299,7 +307,9 @@ export async function buildReplyContext(
   ]
     .filter(Boolean)
     .join(" ");
-  const memoryQuery = options.proactive ? proactiveQuery : lastUserMessage;
+  const recallPlan = buildRecallPlan({ message: lastUserMessage, history: topicHistory, proactive: options.proactive,
+    anchor: options.initiativeAnchor || conversationState.topicAnchor || proactiveQuery });
+  const memoryQuery = recallPlan.query || lastUserMessage;
   const ragSearchPlan =
     !options.proactive && memoryQuery.trim()
       ? buildRagSearchPlan(memoryQuery)
@@ -308,6 +318,7 @@ export async function buildReplyContext(
     settings.ragEnabled || Boolean(ragSearchPlan?.explicitRag);
   const retrieveUserMemory =
     settings.userMemoryEnabled &&
+    recallPlan.purpose !== "none" &&
     shouldRetrieveLongTermMemory(memoryQuery, {
       proactive: Boolean(options.proactive),
       ragEnabled: ragEnabledForMessage,
@@ -375,8 +386,8 @@ export async function buildReplyContext(
         retrieveUserMemory
           ? selectUserMemoryContext(
               memoryQuery,
-              options.proactive ? 6 : 8,
-              options.proactive ? 2 : 3,
+              Math.max(6, recallPlan.factLimit * 3),
+              recallPlan.summaryLimit,
               settings,
             )
           : Promise.resolve({ facts: [], summaries: [] as UserMemorySummary[] }),
@@ -457,16 +468,21 @@ export async function buildReplyContext(
     memory: reranked.rag,
     plan: ragSearchPlan,
   });
+  const selectedRecall = selectRecallContext(recallPlan, {
+    facts: reranked.facts, summaries: rawUserMemory.summaries, episodes: reranked.episodes, openLoops: episodicMemory.openLoops,
+  }, topicHistory.filter(message => message.role === "assistant").slice(-5).map(message => message.content));
+  ariLog("memory", "debug", { recallPurpose: recallPlan.purpose, recallRationale: recallPlan.rationale,
+    selectedFactCount: selectedRecall.facts.length, selectedEpisodeCount: selectedRecall.episodes.length });
   const userMemory = {
     facts: dedupeFactsAgainstSummaries(
-      reranked.facts,
-      rawUserMemory.summaries,
+      selectedRecall.facts,
+      selectedRecall.summaries,
     ),
-    summaries: rawUserMemory.summaries,
+    summaries: selectedRecall.summaries,
   };
   const episodicForPrompt = {
-    episodes: reranked.episodes,
-    openLoops: episodicMemory.openLoops,
+    episodes: selectedRecall.episodes,
+    openLoops: selectedRecall.openLoops,
   };
 
   let liveToolContext: string | undefined;
@@ -602,18 +618,20 @@ export async function buildReplyContext(
     ? moodVectorToPrompt(getCurrentMoodVector().vector)
     : null;
   const moodPrompt = moodStyle?.promptModifier ?? describeMoodForPrompt(moodForReply);
-  const openTaskState = options.proactive
+  if (!options.proactive && conversationState.hasTopicBoundary) closeOpenTaskThread();
+  const openTaskState = options.proactive || conversationState.releasedTask || conversationState.noAdvice
     ? null
     : syncOpenTaskThread({
         lastUserMessage,
-        history: baseHistory,
+        history: topicHistory,
       });
   const stickyOpenTask =
     Boolean(openTaskState) &&
     !options.proactive &&
     !isExplicitTaskClose(lastUserMessage);
   const hasOpenTaskThread =
-    stickyOpenTask || shouldContinueOpenTask(lastUserMessage, baseHistory);
+    !conversationState.releasedTask && !conversationState.noAdvice &&
+      (stickyOpenTask || shouldContinueOpenTask(lastUserMessage, topicHistory));
   let responseLength = chooseResponseLength(
     lastUserMessage,
     memory.length,
@@ -634,16 +652,21 @@ export async function buildReplyContext(
     initiativeKind: options.initiativeKind,
     proactiveReplyTone,
     useIntentClassifier: settings.intentClassifierEnabled,
-    recentHistory: baseHistory,
+    recentHistory: topicHistory,
     hasOpenTaskThread,
   });
   if (stickyOpenTask) {
     responseMode = "technical_help";
   }
+  if (!options.proactive && !options.screenObservation && responseMode === "casual" && lastUserMessage.length < 24 &&
+    ["emotional_support", "teasing"].includes(conversationState.mode)) responseMode = conversationState.mode;
+  if (!options.proactive && !options.screenObservation && (conversationState.releasedTask || conversationState.noAdvice) &&
+    responseMode === "technical_help") responseMode = conversationState.mode === "emotional_support" ? "emotional_support" : "casual";
   const relationshipToneKey = deriveRelationshipTone(relationship, moodForReply);
   const relationshipTone = describeRelationshipTone(relationshipToneKey);
   const workingMemoryForPrompt = describeWorkingMemory() || undefined;
   const conversationMemoryForPrompt = describeConversationMemory() || undefined;
+  const sharedReferencesForPrompt = settings.userMemoryEnabled ? describeSharedReferences(recallPlan.query) : undefined;
   const recentAssistantReplies = baseHistory
     .filter((message) => message.role === "assistant")
     .map((message) => message.content)
@@ -667,8 +690,11 @@ export async function buildReplyContext(
     ...episodicForPrompt.openLoops.map((loop) => loop.text),
     workingMemoryForPrompt,
     conversationMemoryForPrompt,
+    sharedReferencesForPrompt,
   ].filter((value): value is string => Boolean(value?.trim()));
   const validationContext = {
+    recallRequested: ["answer", "shared_history"].includes(recallPlan.purpose),
+    hasRecallEvidence: false,
     hasVision: Boolean(options.screenObservation),
     hasMemory: memoryEvidence.length > 0,
     memoryEvidence,
@@ -758,6 +784,11 @@ export async function buildReplyContext(
     behaviorSettings: buildUserBehaviorBlock(settings, describePreferenceRules()) || undefined,
     workingMemory: workingMemoryForPrompt,
     conversationMemory: conversationMemoryForPrompt,
+    conversationState: describeConversationState(conversationState),
+    conversationNoAdvice: conversationState.noAdvice,
+    companionCanon: ["technical_help", "serious_warning", "vision_commentary", "reminder"].includes(responseMode) ? undefined : describeCompanionCanon(lastUserMessage),
+    sharedReferences: sharedReferencesForPrompt,
+    recallRequested: ["answer", "shared_history"].includes(recallPlan.purpose),
     moodTrigger: moodTriggerDescription,
     liveToolContext,
     ragRetrievalStatus,
@@ -777,7 +808,24 @@ export async function buildReplyContext(
   };
   const fittedBundle = buildTrimmedPromptContext(baseHistory, runtimeContext, settings);
   const fittedHistory = fittedBundle.fittedHistory;
+  // Only evidence that actually survived prompt trimming is available to Ari.
+  // Earlier user turns count as conversational memory; assistant suggestions do not.
+  memoryEvidence.push(...fittedHistory.slice(0, -1)
+    .filter(message => message.role === "user").map(message => message.content));
+  validationContext.hasMemory = memoryEvidence.length > 0;
   runtimeContext = fittedBundle.runtimeContext;
+  const visibleUserHistory = fittedHistory.slice(0, -1).filter(message => message.role === "user").map(message => message.content);
+  memoryEvidence.splice(0, memoryEvidence.length,
+    ...(runtimeContext.userFacts ?? []),
+    ...(runtimeContext.memorySummaries ?? []).flatMap(summary => [summary.title, summary.text]),
+    ...(runtimeContext.episodes ?? []).flatMap(episode => [episode.title, episode.text]),
+    ...(runtimeContext.openLoops ?? []).map(loop => loop.text),
+    ...[runtimeContext.workingMemory, runtimeContext.conversationMemory, runtimeContext.sharedReferences].filter((text): text is string => Boolean(text)),
+    ...visibleUserHistory);
+  validationContext.hasMemory = memoryEvidence.length > 0;
+  validationContext.hasRecallEvidence = Boolean(runtimeContext.userFacts?.length || runtimeContext.memorySummaries?.length ||
+    runtimeContext.episodes?.length || runtimeContext.openLoops?.length || runtimeContext.sharedReferences ||
+    visibleUserHistory.some(text => overlapScore(text, queryWordSet(recallPlan.query)) >= 1));
   if (fittedBundle.trimNotes.length) {
     fittedBundle.trimNotes.forEach((note) => recordContextTrim(note));
     ariLog("prompt-context", "debug", {
@@ -823,6 +871,6 @@ export async function buildReplyContext(
     hintedEmotion,
     lastUserMessage,
     proactiveLlm,
-    topOpenLoop: episodicMemory.openLoops[0]?.text,
+    topOpenLoop: selectedRecall.openLoops[0]?.text,
   };
 }

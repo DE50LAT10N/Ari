@@ -1,4 +1,7 @@
 import type { AppSettings } from "../settings/appSettings";
+import { wasMemoryCallbackSent } from "./memoryCallbackHistory";
+import { overlapScore, queryWordSet } from "./memoryScoring";
+import { buildRecallPlan, selectRecallContext } from "./recallPlan";
 import {
   selectUserMemoryContext,
   type UserMemoryFact,
@@ -24,14 +27,11 @@ export function pickMemorySnippet(
   episodes: MemoryEpisode[],
   openTasks: ReturnType<typeof selectOpenTaskContext>,
   query: string,
+  now = Date.now(),
 ): MemorySnippet | null {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = queryWordSet(query);
   const scoreText = (text: string): number => {
-    const lower = text.toLowerCase();
-    return words.reduce(
-      (sum, word) => sum + (lower.includes(word) ? 1 : 0),
-      0,
-    );
+    return wasMemoryCallbackSent(text, now) ? 0 : overlapScore(text, words);
   };
 
   const rankedFacts = facts
@@ -48,7 +48,7 @@ export function pickMemorySnippet(
   const rankedEpisodes = episodes
     .map((episode) => ({
       episode,
-      score: scoreText(`${episode.title} ${episode.text}`),
+      score: scoreText(`${episode.title}: ${episode.text}`),
     }))
     .sort((left, right) => right.score - left.score);
   if (rankedEpisodes[0]?.score > 0) {
@@ -59,7 +59,9 @@ export function pickMemorySnippet(
     };
   }
 
-  const loop = openTasks[0];
+  const loop = openTasks
+    .filter(task => scoreText(task.notes ?? task.title) > 0)
+    .sort((left, right) => scoreText(right.notes ?? right.title) - scoreText(left.notes ?? left.title))[0];
   if (loop) {
     return { text: loop.notes ?? loop.title, kind: "loop" };
   }
@@ -78,30 +80,30 @@ export async function buildMemoryCallbackPackage(
 
   const query =
     queryHint.trim() ||
-    "недавний разговор личные предпочтения цели проекты привычки";
+    bundleOptions.recentUserMessage?.trim() || bundleOptions.conversationTopics?.[0]?.trim() || "";
+  if (!query) return null;
+  const plan = buildRecallPlan({ message: query, history: [], proactive: true, anchor: query });
 
   const [{ facts, summaries }, episodic] = await Promise.all([
     selectUserMemoryContext(query, 6, 2, settings),
     selectEpisodicContext(query, settings),
   ]);
 
+  const selected = selectRecallContext(plan, { facts, summaries, episodes: episodic.episodes, openLoops: [] },
+    bundleOptions.recentChatTurns?.filter(turn => turn.role === "assistant").slice(-5).map(turn => turn.content));
   const snippet = pickMemorySnippet(
-    facts,
-    episodic.episodes,
-    selectOpenTaskContext(query),
+    selected.facts,
+    selected.episodes,
+    plan.includeTasks ? selectOpenTaskContext(query) : [],
     query,
   );
   if (!snippet) {
     return null;
   }
 
-  const summaryHint = summaries[0]
-    ? `Контекст: ${summaries[0].title} — ${summaries[0].text.slice(0, 120)}.`
-    : undefined;
-
   return buildProactiveInitiativePackage(settings, "memory_callback", {
     ...bundleOptions,
-    memorySnippet: { ...snippet, summaryHint },
+    memorySnippet: snippet,
   });
 }
 

@@ -5,6 +5,7 @@ export type ExtractedMemoryFact = {
   text: string;
   importance: "trivial" | "useful" | "important" | "core";
   confidence: number;
+  evidence?: string;
 };
 
 type MemorySummaryResponse = {

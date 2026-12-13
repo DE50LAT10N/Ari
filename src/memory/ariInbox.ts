@@ -203,6 +203,10 @@ async function promoteMemoryInboxItem(
               ? item.metadata.importance
               : "useful",
           confidence: item.confidence,
+          evidenceHistory: item.metadata?.evidenceQuote ? [{
+            kind: "user_statement", quote: item.metadata.evidenceQuote,
+            observedAt: item.proposedAt, messageId: item.metadata.evidenceMessageId || undefined,
+          }] : undefined,
         },
       ],
       "manual",
@@ -216,7 +220,10 @@ async function promoteMemoryInboxItem(
       await supersedeMemoryFacts(conflictingIds);
     }
     await addUserMemoryFacts(
-      [{ text: body, importance: "important", confidence: 1 }],
+      [{ text: body, importance: "important", confidence: 1,
+        evidenceHistory: item.metadata?.evidenceQuote ? [{ kind: "user_statement", quote: item.metadata.evidenceQuote,
+          observedAt: item.proposedAt, messageId: item.metadata.evidenceMessageId || undefined }] : undefined,
+      }],
       "manual",
     );
   }

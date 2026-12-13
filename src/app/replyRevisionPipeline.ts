@@ -431,5 +431,10 @@ export async function runReplyRevisionPipeline(
     }
   }
 
+  if (processed.validation.issues.includes("unsupported recall claim")) {
+    processed = { content: "Не хочу выдать выдумку за воспоминание. Напомни пару деталей — что у нас там было?", emotion: "pensive", validation: { valid: true, issues: [] } };
+  } else if (processed.validation.issues.includes("demeaning address")) {
+    processed = { content: "С подколом переборщила. Вернусь к твоей теме.", emotion: "pensive", validation: { valid: true, issues: [] } };
+  }
   return { reply, processed };
 }

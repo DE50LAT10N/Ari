@@ -85,7 +85,7 @@ function isTinySocialMessage(text: string): boolean {
 }
 
 function hasDurableMemorySignal(text: string): boolean {
-  return /(?:запомни|запиши|сохрани|не забудь|я обычно|я всегда|я часто|я предпочитаю|мне нравится|мне не нравится|я не люблю|мой проект|моя цель|моя привычка|мой стиль|работаю над|важно для меня|зови меня|меня зовут)/i.test(
+  return /(?:запомни|запиши|сохрани|не забудь|я обычно|я всегда|я часто|я предпочитаю|мне нравится|мне не нравится|я не люблю|обожаю|терпеть не могу|мой любимый|моя любимая|мой проект|моя цель|моя привычка|мой стиль|работаю над|важно для меня|зови меня|меня зовут)/i.test(
     text,
   );
 }
@@ -131,14 +131,16 @@ export function shouldRetrieveLongTermMemory(
   if (looksLikeTechnicalStandalone(text) && !/проект|у меня|мой|моя|наше|наша/i.test(text)) {
     return false;
   }
-  return text.length >= 90 || (input.ragEnabled === true && text.length >= 48);
+  // Brief social turns can carry a real topic too; ranking still rejects
+  // unrelated memories. Do not require a long task-like message to recall one.
+  return text.length >= 24;
 }
 
 export function shouldPostprocessConversationMemory(
   userMessage: string,
-  assistantReply: string,
+  _assistantReply: string,
 ): boolean {
-  const text = `${userMessage}\n${assistantReply}`.trim();
+  const text = userMessage.trim();
   if (!text || isTinySocialMessage(userMessage)) {
     return false;
   }
@@ -146,7 +148,7 @@ export function shouldPostprocessConversationMemory(
     return true;
   }
   return /(?:решили|договорились|выбрали|зафиксировали|готово|получилось|следующий шаг|итог)/i.test(
-    assistantReply,
+    userMessage,
   );
 }
 
@@ -169,16 +171,12 @@ export function recordConversationMemoryExchange(input: {
     pushEntry("open_thread", user, at);
     return;
   }
-  if (
-    input.emotion === "happy" ||
-    input.emotion === "amused" ||
-    input.emotion === "proud" ||
-    input.emotion === "excited"
-  ) {
+  // Ari's generated emotion is not feedback from the user.
+  if (/(?:спасибо|так лучше|ты меня рассмешила|мне понравился твой ответ)/i.test(user)) {
     pushEntry("positive_signal", user, at);
     return;
   }
-  if (input.emotion === "annoyed" || input.emotion === "worried" || input.emotion === "sad") {
+  if (/(?:перестань|меня раздражает|не надо советов|не хочу советов|ты не поняла)/i.test(user)) {
     pushEntry("negative_signal", user, at);
     return;
   }

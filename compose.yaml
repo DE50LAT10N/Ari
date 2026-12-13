@@ -1,0 +1,38 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    environment:
+      ARI_SERVICE_TOKEN: ${ARI_SERVICE_TOKEN:?Set a private service token of at least 24 characters}
+      ARI_BIND_HOST: 0.0.0.0
+      PRODUCTIVITY_URL: http://productivity:4322
+      MEMORY_URL: http://memory:4323
+    ports: ["127.0.0.1:4321:4321"]
+    depends_on: [productivity, memory]
+    restart: unless-stopped
+  productivity:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    command: ["node", "services/worker.mjs", "productivity"]
+    environment:
+      ARI_SERVICE_TOKEN: ${ARI_SERVICE_TOKEN}
+      ARI_BIND_HOST: 0.0.0.0
+      ARI_DATA_DIR: /data
+    volumes: ["productivity:/data"]
+    restart: unless-stopped
+  memory:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    command: ["node", "services/worker.mjs", "memory"]
+    environment:
+      ARI_SERVICE_TOKEN: ${ARI_SERVICE_TOKEN}
+      ARI_BIND_HOST: 0.0.0.0
+      ARI_DATA_DIR: /data
+    volumes: ["memory:/data"]
+    restart: unless-stopped
+volumes:
+  productivity:
+  memory:

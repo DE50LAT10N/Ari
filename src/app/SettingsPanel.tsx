@@ -94,7 +94,7 @@ import {
 } from "../character/scenarioPacks";
 
 const MemoryPanel = lazy(() =>
-  import("./MemoryPanel").then((module) => ({ default: module.MemoryPanel })),
+  import("./AgentMemoryPanel").then((module) => ({ default: module.AgentMemoryPanel })),
 );
 const ProjectBinderPanel = lazy(() =>
   import("./ProjectBinderPanel").then((module) => ({

@@ -61,6 +61,7 @@ export function updateAriSelfMemory(
   userMessage: string,
   assistantReply: string,
   emotion: CharacterEmotion,
+  previousAssistantReply?: string,
 ): AriSelfMemory {
   const user = userMessage.toLowerCase();
   let preferredTone = current.userPreferredTone;
@@ -75,9 +76,9 @@ export function updateAriSelfMemory(
   }
 
   const successful = [...current.successfulInteractionPatterns];
-  if (/(спасибо|идеально|хорошо|нравится|отлично|так лучше)/i.test(user)) {
+  if (previousAssistantReply?.trim() && /(?:спасибо|так лучше|ты меня рассмешила|мне понравился твой ответ)/i.test(user)) {
     successful.push(
-      `${preferredTone} tone; emotion ${emotion}; ${compactReply(assistantReply)}`,
+      `пользователь одобрил: ${compactReply(previousAssistantReply)}`,
     );
   }
 

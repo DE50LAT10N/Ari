@@ -280,7 +280,7 @@ import {
   pruneIgnoredAssistantMessages,
   trackAssistantMessageForAcknowledgement,
 } from "../character/interactionAcknowledgement";
-type ChatPanelProps = {
+export type ChatPanelProps = {
   isOpen: boolean;
   settings: AppSettings;
   onSettingsChange: (settings: AppSettings) => void;
@@ -1524,7 +1524,7 @@ export function ChatPanel({
       setInput("");
       setHistory((current) => [
         ...current,
-        { role: "user", content },
+        { role: "user", content, messageId: crypto.randomUUID() },
         {
           role: "assistant",
           content: commandResult.reply,
@@ -1544,7 +1544,7 @@ export function ChatPanel({
     }
     const nextHistory: ChatMessage[] = [
       ...history,
-      { role: "user", content },
+      { role: "user", content, messageId: crypto.randomUUID() },
     ];
 
     lastUserActivityRef.current = Date.now();

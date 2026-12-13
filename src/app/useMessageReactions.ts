@@ -14,6 +14,7 @@ import { recordFeedbackSignal } from "../character/feedbackSignals";
 import { acknowledgeAssistantMessage } from "../character/interactionAcknowledgement";
 import type { MoodEvent } from "../character/moodEngine";
 import type { AriSelfMemory } from "../character/selfMemory";
+import { recordRatedConversation } from "../evaluation/dialogueReviews";
 
 const REACTION_ACK_COOLDOWN_MS = 60_000;
 const REACTION_ACK_PROBABILITY = 0.35;
@@ -115,6 +116,7 @@ export function useMessageReactions(input: {
         source: "menu",
         message: input.history[messageIndex],
       });
+      recordRatedConversation(input.history, messageIndex, feedback, input.settings.userName);
       emitMoodEvents(result.moodEvents);
       input.setHistory((current) =>
         current.map((message, index) =>
@@ -136,6 +138,7 @@ export function useMessageReactions(input: {
       }
 
       const nextReaction = message.reaction === emoji ? undefined : emoji;
+      recordRatedConversation(input.history, messageIndex, nextReaction ?? message.adviceFeedback, input.settings.userName);
       setOpenReactionMenuIndex(null);
       acknowledgeAssistantMessage(message.messageId);
 

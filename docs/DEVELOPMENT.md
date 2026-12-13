@@ -4,7 +4,11 @@
 
 | Script | Command | Purpose |
 |--------|---------|---------|
-| `dev` | `vite` | Frontend dev server |
+| `dev` | `node scripts/run-agent-services.mjs --dev` | Tool services + frontend dev server |
+| `services` | `node scripts/run-agent-services.mjs` | Local memory, productivity and gateway |
+| `test:agent` | Vitest + Node HTTP tests | Agent protocol and independent services |
+| `test:agent-ui` | Isolated Edge | New chat and planner with synthetic model |
+| `eval:agent` | Ollama + isolated services | Live synthetic agent scenes |
 | `tauri dev` | `tauri dev` | Full desktop app (use this for Ari) |
 | `build` | `tsc && vite build` | Typecheck + production bundle |
 | `preview` | `vite preview` | Preview production build |
@@ -20,6 +24,53 @@
 | `tauri build` | Production Tauri build | Windows installer |
 
 ## Test suites (`tests/`)
+
+Optional local companion conversation evaluation: `node scripts/eval-companion.mjs`
+uses the installed Ollama model (override with `OLLAMA_MODEL`), the real prompt
+builder, emotion parsing and reply revision pipeline across 30 synthetic turns.
+The transcript is written to `.agents/evals/companion-revision.json`. It does not
+simulate provider transport, memory persistence/retrieval, UI or the full app.
+Review content and remaining validation issues manually; successful completion
+of the script is not a conversational-quality pass.
+
+`node scripts/eval-memory-storage.mjs` runs actual memory modules against real
+IndexedDB/localStorage in an isolated headless Edge profile under `.agents/evals/`.
+Set `EDGE_PATH` if Edge is installed elsewhere. The script uses synthetic facts,
+does not open the user's browser profile or Ari data, and writes
+`.agents/evals/memory-storage.json`. Checks cover read-only recall, corrections,
+unrelated/context-specific preferences, batched duplicates and callback rotation.
+Embedding transport and app UI are outside this check.
+The storage suite also covers quote/message-id provenance, repeated-source
+idempotence, manual edits, fact restore, legacy records, inbox confirmation,
+episode/open-loop sources and conversation-state replay after loading history.
+The storage suite also covers quote/message-id provenance, repeated-source
+idempotence, manual edits, fact restore, legacy records, inbox confirmation,
+episode/open-loop sources and conversation-state replay after loading history.
+
+Add `--live` to the storage evaluation to exercise actual local Ollama JSON
+extraction, memory policy, IndexedDB persistence, retrieval, streaming chat and
+reply revision together. A test-only Vite adapter replaces Tauri HTTP with a
+loopback proxy; only Ollama chat requests are allowed, embeddings remain off.
+Results: `.agents/evals/memory-storage-live.json`.
+This live test also verifies that an explicit remember request survives memory
+policy and that the generated reply passes the real revision pipeline. Native
+Tauri HTTP itself remains outside the browser check.
+
+`node scripts/eval-companion-style.mjs` compares six identical synthetic dialogue
+contexts with/without the style examples at fixed model/seed/settings. Results
+are descriptive (`.agents/evals/companion-style-paired.json`), not an automatic
+claim that style quality has passed.
+Add `--sampling` to compare inherited model settings with a restrained presence/
+repetition-penalty variant at identical prompts. This changes only the evaluation
+request, not app settings. Report: `.agents/evals/companion-sampling-paired.json`.
+
+`node scripts/eval-memory-storage.mjs` runs actual memory modules against real
+IndexedDB/localStorage in an isolated headless Edge profile under `.agents/evals/`.
+Set `EDGE_PATH` if Edge is installed elsewhere. The script uses synthetic facts,
+does not open the user's browser profile or Ari data, and writes
+`.agents/evals/memory-storage.json`. Checks cover read-only recall, corrections,
+unrelated/context-specific preferences, batched duplicates and callback rotation.
+Embedding transport and app UI are outside this check.
 
 | File | Covers |
 |------|--------|
@@ -100,3 +151,5 @@ Application logs: Tauri app-data directory, rotating (5 × 1 MB). Open from Sett
 - Settings changes: update `defaultSettings`, `docs/CONFIGURATION.md`, and `capabilitiesOverview.ts` if user-visible.
 - New chat commands: `chatCommands.ts` / `taskChatParse.ts`, `commandCharacterWrap.ts`, `docs/COMMANDS.md`, tests.
 - Initiative/memory changes: update `docs/ML.md` and `docs/METRICS.md` constants tables.
+
+Проверки компаньона: npm run test:companion (30 синтетических сцен), npm run eval:companion (Ollama), npm run test:companion-ui (изолированный Edge и настоящий UI). Форматы реальных экспортов, --input/--compare и ограничения: [DIALOGUE_LEARNING.md](DIALOGUE_LEARNING.md).

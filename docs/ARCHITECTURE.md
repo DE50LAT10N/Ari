@@ -1,5 +1,9 @@
 # Architecture
 
+Основной runtime переведён на единый модельный агент и отдельные HTTP-сервисы.
+Актуальные границы и поток: [AGENT_SERVICES.md](AGENT_SERVICES.md).
+Описания прежнего reply pipeline ниже относятся к сохранённым legacy-модулям.
+
 ## Stack
 
 | Layer | Technology |
@@ -34,6 +38,17 @@
 | `src/types/` | Shared TypeScript types |
 
 ## Chat turn lifecycle
+
+Conversation state is replayed from canonical chat history before choosing the
+response mode (`chat/conversationState.ts`). Explicit topic changes detach an
+old task; no-advice requests remain effective across turns and suppress proactive
+advice before reply generation. Optional state detail is passed as untrusted
+context, while the derived no-advice flag is application policy.
+
+Memory provenance is optional record metadata (`memory/memoryEvidence.ts`), not
+a new database. Facts/episodes carry source quotes and times; facts retain up to
+eight evidence entries. New chat messages have IDs that extraction can reference.
+Fact import preserves these records rather than recreating them from plain text.
 
 ```mermaid
 flowchart TD
@@ -115,3 +130,5 @@ App-initiated speech (PC reactions, scenario initiatives, avatar menu) uses [`pr
 | App data (DPAPI) | GigaChat Authorization key |
 
 See [CONFIGURATION.md](CONFIGURATION.md) for settings fields and [METRICS.md](METRICS.md) for telemetry keys.
+
+Развитие компаньона: recallPlan → существующий retrieval/rerank → отбор по цели → fitted prompt → validation. companionCanon хранит авторские вкусы, sharedReferences — пользовательские названия с цитатами. useMessageReactions собирает локальные DialogueReview; DialogueReviewsPanel отвечает за ручную оценку и экспорт. Подробности: [DIALOGUE_LEARNING.md](DIALOGUE_LEARNING.md).

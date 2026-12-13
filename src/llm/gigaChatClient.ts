@@ -184,6 +184,7 @@ export async function completeGigaChatJson<T>(
   settings: AppSettings,
   maxTokens = 256,
   task: ModelTask = "json",
+  signal?: AbortSignal,
 ): Promise<T> {
   return enqueueGigaChatRequest(async () => {
     const startedAt = Date.now();
@@ -205,11 +206,12 @@ export async function completeGigaChatJson<T>(
     }
     const response = await fetch(`${API_BASE_URL}/chat/completions`, {
       method: "POST",
-      headers: await apiHeaders(settings),
+      headers: await apiHeaders(settings, signal),
+      signal,
       body: JSON.stringify({
         model,
         messages: messagesForJson,
-        temperature: 0.1,
+        temperature: task === 'chat' ? settings.temperature : 0.1,
         max_tokens: maxTokens,
         stream: false,
       }),
@@ -268,7 +270,7 @@ export async function completeGigaChatJson<T>(
       // HTTP 402 incorrectly marks a working Lite provider offline.
       throw error;
     }
-  }, undefined, { kind: "json", priority: "background" });
+  }, signal, { kind: "json", priority: task === 'chat' ? 'interactive' : 'background' });
 }
 
 export async function streamGigaChat(

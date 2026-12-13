@@ -1,0 +1,14 @@
+.agent-chat-panel { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.agent-chat-panel .chat-header { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.agent-chat-panel .chat-messages { flex:1; overflow-y:auto; min-height:120px; }
+.agent-chat-panel article { padding:10px; margin:6px 0; border-radius:10px; background:#ffffff0a; }
+.agent-chat-panel article.user { background:#8876dd22; }
+.agent-message-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+.agent-chat-panel button,.agent-workspace button { margin:3px; }
+.agent-chat-panel label,.agent-workspace label { display:block; margin:8px 0; }
+.agent-chat-panel input,.agent-chat-panel textarea,.agent-workspace input,.agent-workspace textarea { max-width:100%; box-sizing:border-box; }
+.agent-chat-panel .chat-input-row { display:flex; gap:8px; padding:10px; }
+.agent-chat-panel .chat-input-row textarea { flex:1; }
+.agent-workspace,.agent-setup { max-height:48vh; overflow:auto; padding:10px; }
+.agent-workspace article { border-bottom:1px solid #ffffff22; padding:8px; }
+.agent-workspace p { margin:4px 0; }

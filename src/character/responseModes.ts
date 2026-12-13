@@ -40,8 +40,9 @@ export function proactiveKindToResponseMode(
     case "return_reaction":
       return "return_reaction";
     case "unfinished_thread":
-    case "memory_callback":
       return "reminder";
+    case "memory_callback":
+      return "casual";
     case "process_advice":
     case "screen_glance":
       return "technical_help";
@@ -85,6 +86,14 @@ export function classifyResponseModeWithIntent({
     return proactiveKindToResponseMode(initiativeKind);
   }
   if (proactive) return "idle_initiative";
+
+  // A question can invite companionship rather than ask for an explanation.
+  // Recognize it before the generic question intent and an old task thread.
+  if (/(?<![\p{L}\p{N}])(?:как тебе|что (?:ты )?думаешь (?:о|про)\s|тебе нравится|как ты относишься|ты любишь)/iu.test(message) &&
+    !/(?:код|функци|ошибк|баг|typescript|rust|tauri|\bapi\b|сервер|архитектур|инвест|лекарств|опасн|парол|ключ)/iu.test(message) &&
+    !looksLikeTaskOrProblemStatement(message)) {
+    return "casual";
+  }
 
   if (useIntentClassifier) {
     const intent = classifyUserIntent(message);
@@ -140,7 +149,7 @@ export function classifyResponseMode(
 
 export function describeResponseMode(mode: ResponseMode): string {
   return {
-    casual: "живой обычный разговор; можно говорить о нерабочем, настроении, играх, музыке, еде и мелочах; естественность важнее пользы, структуры и next step; завершай точкой или выводом, не вопросом",
+    casual: "живой обычный разговор; подхвати конкретную деталь, отзовись своим отношением, ассоциацией или шуткой; можно задать один искренний вопрос по теме, но не устраивать интервью; естественность важнее пользы, структуры и next step; не превращай переживание в задачу без просьбы",
     direct_answer:
       "прямой содержательный ответ на вопрос; дай конкретику, шаги или факты; если данных нет — честно скажи и предложи уточнить; не отмахивайся фразами вроде «лучше самому разобраться»",
     technical_help: "точная техническая помощь; характер сохраняется, но ясность и проверяемые шаги важнее шуток; без тона виртуального помощника и канцелярита",

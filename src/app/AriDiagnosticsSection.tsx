@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DialogueReviewsPanel } from "./DialogueReviewsPanel";
 import {
   formatPomodoroRemaining,
   loadPomodoroState,
@@ -765,6 +766,7 @@ export function AriDiagnosticsSection({
           ))}
         </ul>
       )}
+      <DialogueReviewsPanel />
     </div>
   );
 }

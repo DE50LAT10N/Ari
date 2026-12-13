@@ -9,6 +9,8 @@ export const REPLY_AMBIENT_BUBBLE_MAX_CHARS = 220;
 export function requiresValidatedReveal(context: RuntimeContext): boolean {
   return Boolean(
     context.memory?.length ||
+      context.recallRequested ||
+      context.sharedReferences ||
       context.userFacts?.length ||
       context.memorySummaries?.length ||
       context.episodes?.length ||

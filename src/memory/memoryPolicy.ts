@@ -41,6 +41,7 @@ export function shouldAutoCommitOpenLoop(loop: ExtractedOpenLoop): boolean {
 function inboxExtractedFact(
   fact: ExtractedMemoryFact,
   sourceMessage: string,
+  sourceMessageId?: string,
 ): void {
   addToAriInbox({
     kind: "memory",
@@ -50,6 +51,8 @@ function inboxExtractedFact(
     confidence: fact.confidence,
     reason: "Автоизвлечение из диалога",
     metadata: {
+      evidenceQuote: fact.evidence ?? "",
+      evidenceMessageId: sourceMessageId ?? "",
       importance:
         fact.importance === "core" || fact.importance === "important"
           ? fact.importance
@@ -62,19 +65,26 @@ function inboxExtractedFact(
 export async function applyExtractedFacts(
   facts: ExtractedMemoryFact[],
   sourceMessage: string,
+  sourceMessageId?: string,
 ): Promise<{ autoCommitted: number; inboxed: number }> {
   let autoCommitted = 0;
   let inboxed = 0;
 
   for (const fact of facts) {
     try {
-      if (shouldAutoCommitFact(fact)) {
+      const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+      const requestedAndGrounded = /(?:запомни|сохрани в память|запиши в память)/iu.test(sourceMessage) &&
+        Boolean(fact.evidence && fact.evidence.trim().length >= 4 &&
+          normalize(sourceMessage).includes(normalize(fact.evidence))) &&
+        fact.confidence >= AUTO_COMMIT_CONFIDENCE_THRESHOLD;
+      if (shouldAutoCommitFact(fact) || requestedAndGrounded) {
         const result = await addUserMemoryFacts(
           [
             {
               text: fact.text,
               importance: fact.importance,
               confidence: fact.confidence,
+              evidenceHistory: fact.evidence ? [{ kind: "user_statement", quote: fact.evidence, observedAt: Date.now(), messageId: sourceMessageId }] : undefined,
             },
           ],
           "automatic",
@@ -84,19 +94,22 @@ export async function applyExtractedFacts(
           autoCommitted += 1;
         } else if (result.updated.length > 0) {
           autoCommitted += 1;
+        } else if (result.unchanged?.length) {
+          // Reprocessing one source message is not another confirmation.
+          continue;
         } else {
-          inboxExtractedFact(fact, sourceMessage);
+          inboxExtractedFact(fact, sourceMessage, sourceMessageId);
           inboxed += 1;
         }
         continue;
       }
 
-      inboxExtractedFact(fact, sourceMessage);
+      inboxExtractedFact(fact, sourceMessage, sourceMessageId);
       inboxed += 1;
     } catch (error) {
       logError("Memory fact save failed, routing to inbox", error);
       try {
-        inboxExtractedFact(fact, sourceMessage);
+        inboxExtractedFact(fact, sourceMessage, sourceMessageId);
         inboxed += 1;
       } catch (inboxError) {
         logError("Memory inbox fallback failed", inboxError);

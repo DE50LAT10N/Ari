@@ -34,7 +34,8 @@ describe("proactive prompt", () => {
     const prompt = messages.map((message) => message.content).join("\n");
     expect(prompt).toContain(PROACTIVE_SMALLTALK_RULE.slice(0, 40));
     expect(prompt).toContain("боковую тему");
-    expect(prompt).toContain("Не заканчивай вопросом");
+    expect(prompt).toContain("одним заинтересованным вопросом");
+    expect(prompt).not.toContain("Заканчивай утверждением или образом, не вопросом");
     expect(prompt).not.toContain("Обязательный якорь реплики");
   });
 

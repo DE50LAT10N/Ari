@@ -5,6 +5,7 @@ import {
   shouldSuppressProactiveReply,
 } from "../src/app/replyRevisionPipeline";
 import type { ProcessReplyOptions } from "../src/character/replyPipeline";
+import { isCharacterEmotion } from "../src/types/character";
 
 const processReplyOptions: ProcessReplyOptions = {
   responseMode: "casual",
@@ -31,13 +32,16 @@ describe("runReplyRevisionPipeline", () => {
     expect(shouldSuppressProactiveReply(["prompt disclosure"])).toBe(true);
   });
 
-  it("retries a reply that misses the required emotion tag", async () => {
+  it.each([
+    { name: "recovers missing emotion locally", raw: "Готово, теперь звучит нормально.", calls: 0 },
+    { name: "still corrects unsupported vision claims", raw: "Я вижу твой экран.", calls: 1 },
+  ])("$name", async ({ raw, calls }) => {
     const runStream = vi
       .fn()
       .mockResolvedValue("<emotion>happy</emotion>\nГотово, теперь звучит нормально.");
 
     const result = await runReplyRevisionPipeline({
-      reply: "Готово, теперь звучит нормально.",
+      reply: raw,
       fittedHistory: [{ role: "user", content: "ответь коротко" }],
       runtimeContext: {},
       processReplyOptions,
@@ -52,9 +56,9 @@ describe("runReplyRevisionPipeline", () => {
       ariLog: vi.fn(),
     });
 
-    expect(runStream).toHaveBeenCalledTimes(1);
+    expect(runStream).toHaveBeenCalledTimes(calls);
     expect(result.processed.validation.valid).toBe(true);
     expect(result.processed.content).toBe("Готово, теперь звучит нормально.");
-    expect(result.processed.emotion).toBe("happy");
+    expect(isCharacterEmotion(result.processed.emotion)).toBe(true);
   });
 });

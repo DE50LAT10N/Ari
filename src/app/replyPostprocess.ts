@@ -31,6 +31,8 @@ import {
   shouldPostprocessConversationMemory,
 } from "../memory/conversationMemory";
 import { postprocessConversationMemory } from "../memory/conversationPostprocess";
+import { recordMemoryCallbackSent } from "../memory/memoryCallbackHistory";
+import { recordSharedReferenceExchange } from "../memory/sharedReferences";
 import {
   addEpisodes,
   addOpenLoops,
@@ -177,9 +179,13 @@ export async function runReplyPostprocess(
     ),
   );
   rememberReplyPhrases(finalReply, Boolean(options.proactive));
+  if (settings.userMemoryEnabled && !options.proactive && !options.screenObservation) recordSharedReferenceExchange(baseHistory, finalReply);
   if (options.proactive && finalReply.trim()) {
     clearProactiveFailureBackoff();
     registerProactiveReplySubject(options.initiativeAnchor, finalReply);
+    if (options.initiativeKind === "memory_callback" && options.initiativeAnchor) {
+      recordMemoryCallbackSent(options.initiativeAnchor);
+    }
   }
   ariLog("reply-meta", "debug", {
     oocValidation: validation.valid ? "passed" : validation.issues.join(", "),
@@ -252,6 +258,7 @@ export async function runReplyPostprocess(
         kind: "conversation_exchange",
         userMessage: lastUserMessage,
         assistantReply: finalReply,
+        previousAssistantReply: baseHistory.filter(message => message.role === "assistant").slice(-1)[0]?.content,
         emotion: replyEmotion,
         currentSelfMemory: current,
       }).selfMemory ?? current,
@@ -283,7 +290,8 @@ export async function runReplyPostprocess(
       .then(async (result) => {
         if (!result || !isRunActive()) return;
         const { facts, episode, openLoops, resolvedLoopIds } = result;
-        await applyExtractedFacts(facts, lastUserMessage);
+        const sourceMessageId = baseHistory.filter(message => message.role === "user").slice(-1)[0]?.messageId;
+        await applyExtractedFacts(facts, lastUserMessage, sourceMessageId);
         if (!isRunActive()) return;
         if (
           countPendingMemoryInboxItems() >= 3 &&
@@ -303,13 +311,15 @@ export async function runReplyPostprocess(
           lastMemoryConflict: getLastMemoryConflictDescription(),
         });
         if (episode) {
-          await addEpisodes([episode]);
+          await addEpisodes([{ ...episode, evidenceHistory: episode.evidence ? [{
+            kind: "user_statement", quote: episode.evidence, observedAt: Date.now(), messageId: sourceMessageId,
+          }] : undefined }]);
           if (!isRunActive()) return;
         }
         for (const loop of openLoops) {
           if (!isRunActive()) return;
           if (shouldAutoCommitOpenLoop(loop)) {
-            await addOpenLoops([loop]);
+            await addOpenLoops([{ ...loop, sourceQuote: loop.evidence, sourceMessageId }]);
             continue;
           }
           addToAriInbox({
@@ -321,7 +331,7 @@ export async function runReplyPostprocess(
             reason: loop.dueAt
               ? "Напоминание - требует подтверждения"
               : "Автоизвлечение open loop",
-            metadata: loop.dueAt ? { dueAt: String(loop.dueAt) } : undefined,
+            metadata: { ...(loop.dueAt ? { dueAt: String(loop.dueAt) } : {}), evidenceQuote: loop.evidence ?? "", evidenceMessageId: sourceMessageId ?? "" },
           });
         }
         if (!isRunActive()) return;

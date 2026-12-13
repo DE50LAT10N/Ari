@@ -6,6 +6,26 @@ import {
 } from "../src/character/responseModes";
 
 describe("casual conversation voice", () => {
+  it("preserves no-advice policy even if optional conversation details were trimmed", () => {
+    const messages = buildMessages([], { responseMode: "casual", conversationNoAdvice: true, compactRuntime: true });
+    expect(messages[0].content).toContain("без непрошеных советов");
+  });
+  it("keeps social questions conversational, including with the intent classifier", () => {
+    for (const useIntentClassifier of [false, true]) {
+      expect(classifyResponseMode({ message: "Как ты относишься к дождю в играх?", useIntentClassifier })).toBe("casual");
+      expect(classifyResponseMode({ message: "Как тебе мой код на TypeScript?", useIntentClassifier })).not.toBe("casual");
+    }
+    expect(classifyResponseMode({ message: "", proactive: true, initiativeKind: "memory_callback" })).toBe("casual");
+  });
+
+  it("keeps style demonstrations separate from user history and technical help", () => {
+    const casual = buildMessages([{ role: "user", content: "Просто болтаем." }], { responseMode: "casual" });
+    expect(casual[0].content).toContain("[ПРИМЕРЫ_ГОЛОСА_ARI]");
+    expect(casual[0].content).toContain("не история текущего пользователя");
+    expect(casual[casual.length - 1].content).toBe("Просто болтаем.");
+    const technical = buildMessages([], { responseMode: "technical_help" });
+    expect(technical[0].content).not.toContain("[ПРИМЕРЫ_ГОЛОСА_ARI]");
+  });
   it("keeps non-work messages in casual mode", () => {
     expect(
       classifyResponseMode({

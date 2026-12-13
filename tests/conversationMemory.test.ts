@@ -24,6 +24,21 @@ function setupStorage(): void {
 }
 
 describe("conversationMemory", () => {
+  it("does not infer user approval from Ari's own happy emotion", () => {
+    setupStorage();
+    recordConversationMemoryExchange({
+      userMessage: "Сегодня весь вечер слушал музыку дома.",
+      assistantReply: "Как здорово!", emotion: "happy",
+    });
+    expect(describeConversationMemory()).toContain("recent topic");
+    expect(describeConversationMemory()).not.toContain("went well");
+  });
+  it("considers personal context in brief social conversation", () => {
+    expect(shouldRetrieveLongTermMemory("Сегодня опять слушаю старый рок")).toBe(true);
+    expect(shouldPostprocessConversationMemory("Терпеть не могу изюм в выпечке", "Да?" )).toBe(true);
+    expect(shouldPostprocessConversationMemory("А корицу обожаю", "Поняла" )).toBe(true);
+    expect(shouldRetrieveLongTermMemory("Как работает функция в TypeScript?")).toBe(false);
+  });
   beforeEach(() => {
     setupStorage();
     resetConversationMemoryForTests();

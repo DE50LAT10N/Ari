@@ -1,4 +1,5 @@
 import type { UserMemoryFact } from "./userMemory";
+import { normalizeComparableText } from "../platform/textNormalize";
 
 export type MemoryConflict = {
   newFact: string;
@@ -9,6 +10,12 @@ export type MemoryConflict = {
 
 const UPDATE_MARKERS =
   /(теперь|больше не|перестал|начала|начал|предпочитает|просит|пиши|называется|переимен|переш[её]л|использует|сменил)/i;
+
+const GENERIC_WORDS = new Set([
+  "пользователь", "пользователя", "любит", "нравится", "предпочитает", "теперь",
+]);
+
+const NEGATED_PREFERENCE = /не\s+(?:любит|нравится|предпочитает)/iu;
 
 function tokens(text: string): Set<string> {
   return new Set(
@@ -22,7 +29,7 @@ function tokens(text: string): Set<string> {
       .replace(/(имя|называ\w*|переимен\w*)/gu, "name-preference")
       .replace(/[^\p{L}\p{N}-]+/gu, " ")
       .split(/\s+/)
-      .filter((word) => word.length >= 4),
+      .filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word)),
   );
 }
 
@@ -38,6 +45,10 @@ export function resolveMemoryConflict(
   newFact: string,
   candidates: UserMemoryFact[],
 ): MemoryConflict {
+  const exact = candidates.find(fact => normalizeComparableText(fact.text) === normalizeComparableText(newFact));
+  if (exact) {
+    return { newFact, conflictingFactIds: [exact.id], resolution: "merge", reason: "Повтор того же факта, не изменение состояния." };
+  }
   const similar = candidates
     .map((fact) => ({ fact, score: similarity(newFact, fact.text) }))
     .filter(({ score }) => score >= 0.48)
@@ -54,15 +65,24 @@ export function resolveMemoryConflict(
   }
 
   if (UPDATE_MARKERS.test(newFact)) {
+    const matchingSubject = similar.filter(({ score }) => score >= 0.82);
     return {
       newFact,
-      conflictingFactIds: similar.map(({ fact }) => fact.id),
-      resolution: "replace",
-      reason: "Новый факт сформулирован как обновление прежнего состояния.",
+      conflictingFactIds: (matchingSubject.length ? matchingSubject : similar).map(({ fact }) => fact.id),
+      resolution: matchingSubject.length ? "replace" : "ask_user",
+      reason: matchingSubject.length
+        ? "Явное обновление совпадающего предмета или контекста."
+        : "Обновление связано с прежней темой, но предмет совпадает недостаточно точно.",
     };
   }
 
   const best = similar[0];
+  if (NEGATED_PREFERENCE.test(newFact) !== NEGATED_PREFERENCE.test(best.fact.text)) {
+    return {
+      newFact, conflictingFactIds: [best.fact.id], resolution: "ask_user",
+      reason: "Предпочтение и его отрицание нельзя объединять без подтверждённого обновления.",
+    };
+  }
   if (best.score >= 0.82) {
     return {
       newFact,

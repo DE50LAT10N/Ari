@@ -76,6 +76,9 @@ type ShrinkableStringKey =
   | "behaviorSettings"
   | "workingMemory"
   | "conversationMemory"
+  | "conversationState"
+  | "companionCanon"
+  | "sharedReferences"
   | "moodTrigger"
   | "liveToolContext"
   | "ariTone"
@@ -109,6 +112,9 @@ const SHRINKABLE_STRING_KEYS: readonly ShrinkableStringKey[] = [
   "behaviorSettings",
   "workingMemory",
   "conversationMemory",
+  "conversationState",
+  "companionCanon",
+  "sharedReferences",
   "moodTrigger",
   "liveToolContext",
   "ariTone",
@@ -418,9 +424,10 @@ export function buildTrimmedPromptContext(
   }
 
   // Shrink runtime before dropping dialogue below the history floor.
-  if (tokens > limit && context.proactive && !context.compactRuntime) {
+  if (tokens > limit && !context.compactRuntime) {
     context.compactRuntime = true;
-    trimNotes.push("включён компактный proactive prompt");
+    trimNotes.push(context.proactive ? "включён компактный proactive prompt" : "убраны необязательные примеры голоса");
+    fittedHistory = fitHistoryPreservingFloor(baseHistory, context, settings);
     tokens = totalTokens(fittedHistory, context);
   }
 

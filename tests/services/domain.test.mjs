@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { productivityCommand as command, initialProductivity } from '../../services/productivity/domain.mjs';
+import { memoryCommand, initialMemory } from '../../services/memory/domain.mjs';
+const request = (tool, args, requestId = randomUUID()) => ({ tool, arguments: args, requestId });
+test('goal/task/plan references, idempotency and failed transactions are explicit', () => {
+  const state = structuredClone(initialProductivity);
+  const goal = command(state, request('productivity.save', { kind: 'goal', title: 'Сад', status: 'active' }));
+  const create = request('productivity.save', { kind: 'task', title: 'Посадить базилик', status: 'open', goalId: goal.id, nextAction: 'Подготовить горшок', implementationIntention: 'После завтрака на кухне подготовлю горшок', reminderAt: 1000 });
+  const task = command(state, create, 1);
+  assert.equal(command(state, create, 1).id, task.id); assert.equal(state.entities.length, 2);
+  assert.throws(() => command(state, { ...create, arguments: { ...create.arguments, title: 'Другая' } }), /reused/);
+  assert.throws(() => command(state, request('productivity.save', { kind: 'task', title: 'bad', status: 'open', goalId: 'missing' })), /Unknown goal/);
+  assert.throws(() => command(state, request('productivity.save', { kind: 'plan', title: 'Сегодня', status: 'open', timeBlocks: [{ taskId: task.id, startAt: 2000, endAt: 1000 }] })), /before start/);
+  const plan = command(state, request('productivity.save', { kind: 'plan', title: 'Сегодня', status: 'open', taskIds: [task.id], timeBlocks: [{ taskId: task.id, startAt: 2000, endAt: 4000 }] }));
+  assert.equal(plan.taskIds[0], task.id);
+});
+test('Pomodoro pause/resume and due events survive serialized restart without inventing task completion', () => {
+  let state = structuredClone(initialProductivity);
+  const task = command(state, request('productivity.save', { kind: 'task', title: 'Макет', status: 'open', reminderAt: 2000 }), 1000);
+  command(state, request('productivity.focus', { action: 'start', minutes: 1, intention: 'Один экран', taskId: task.id }), 1000);
+  command(state, request('productivity.focus', { action: 'pause' }), 31000);
+  assert.equal(state.timer.remainingMs, 30000);
+  state = JSON.parse(JSON.stringify(state));
+  command(state, request('productivity.focus', { action: 'resume' }), 101000);
+  const events = command(state, request('productivity.events', {}), 132000).events;
+  assert.equal(events.length, 2); assert.equal(state.timer.status, 'completed'); assert.equal(state.entities[0].status, 'open');
+  assert.equal(command(state, request('productivity.events', {}), 133000).events.length, 2);
+  command(state, request('productivity.ack', { ids: events.map(item => item.id) }), 134000);
+  assert.equal(command(state, request('productivity.events', {}), 135000).events.length, 0);
+});
+test('the agent can defer or dismiss an event without pretending it was delivered', () => {
+  const state = structuredClone(initialProductivity);
+  command(state, request('productivity.save', { kind: 'task', title: 'Чтение', status: 'open', reminderAt: 100 }), 10);
+  const event = command(state, request('productivity.events', {}), 200).events[0];
+  command(state, request('productivity.resolve_event', { id: event.id, outcome: 'deferred', reason: 'Пользователь занят', resumeAt: 1000 }), 200);
+  assert.equal(command(state, request('productivity.events', {}), 500).events.length, 0);
+  assert.equal(command(state, request('productivity.events', {}), 1001).events.length, 1);
+  command(state, request('productivity.resolve_event', { id: event.id, outcome: 'dismissed', reason: 'Уже неактуально' }), 1001);
+  assert.equal(state.events[0].resolution, 'dismissed'); assert.equal(state.entities[0].status, 'open');
+});
+test('scheduled dates use ISO timestamps and reject past reminders instead of silently firing immediately', () => {
+  const state = structuredClone(initialProductivity);
+  const now = Date.parse('2026-11-15T12:00:00+03:00');
+  const entity = command(state, request('productivity.save', { kind: 'task', title: 'Полить', status: 'open', reminderAt: '2026-11-16T18:30:00+03:00' }), now);
+  assert.equal(entity.reminderAt, Date.parse('2026-11-16T18:30:00+03:00'));
+  assert.throws(() => command(state, request('productivity.save', { kind: 'task', title: 'Старая дата', status: 'open', reminderAt: '2023-11-16T18:30:00+03:00' }), now), /future/);
+  assert.throws(() => command(state, request('productivity.save', { kind: 'task', title: 'Без пояса', status: 'open', reminderAt: '2026-11-16T18:30:00' }), now), /matching schema/);
+});
+test('memory priority is authored by the model, reads are inert, graph and corrections persist', () => {
+  const state = structuredClone(initialMemory);
+  const remember = text => memoryCommand(state, request('memory.remember', { kind: 'preference', text, importance: 0.4, reason: 'Пользователь выделил', evidence: [{ messageId: 'u1', quote: 'люблю чай' }] }));
+  const old = remember('Любит чай'), current = remember('Любит жасминовый чай');
+  memoryCommand(state, request('memory.remember', { id: old.id, kind: old.kind, text: old.text, importance: 0.4, reason: 'Уточнено', evidence: old.evidence, status: 'superseded', supersededBy: current.id }));
+  memoryCommand(state, request('memory.link', { from: old.id, to: current.id, relation: 'уточнение', reason: 'Назван сорт' }));
+  const before = JSON.stringify(state);
+  assert.equal(memoryCommand(state, request('memory.browse', {})).nodes.length, 1);
+  assert.equal(JSON.stringify(state), before);
+  memoryCommand(state, request('memory.rank', { items: [{ id: current.id, importance: 0.9, reason: 'Важная общая тема' }] }));
+  memoryCommand(state, request('memory.touch', { ids: [current.id] }));
+  assert.equal(state.nodes.find(item => item.id === current.id).importance, 0.9);
+  assert.equal(state.nodes.find(item => item.id === current.id).mentionCount, 1);
+  memoryCommand(state, request('memory.forget', { id: old.id })); assert.equal(state.edges.length, 0);
+  assert.ok(!Object.values(state.receipts).some(receipt => receipt.result?.text === old.text));
+});

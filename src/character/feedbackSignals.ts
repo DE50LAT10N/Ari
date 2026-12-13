@@ -40,6 +40,7 @@ export type FeedbackSignal =
       kind: "conversation_exchange";
       userMessage: string;
       assistantReply: string;
+      previousAssistantReply?: string;
       emotion: CharacterEmotion;
       currentSelfMemory?: AriSelfMemory;
       timestamp?: number;
@@ -176,6 +177,7 @@ export function recordFeedbackSignal(
       signal.userMessage,
       signal.assistantReply,
       signal.emotion,
+      signal.previousAssistantReply,
     ),
     moodEvents: [],
   };

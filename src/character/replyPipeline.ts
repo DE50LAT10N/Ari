@@ -97,7 +97,10 @@ export function processModelReply(
   });
   const issues: ReplyValidationIssue[] = [...validation.issues];
 
-  if (!parsedEmotion && !options.streamedEmotion) {
+  // Emotion is recoverable presentation metadata. A coherent reply already
+  // has an inferred emotion above; regenerating it solely for a tag can change
+  // its meaning and turns ordinary conversation into a correction loop.
+  if (!parsedEmotion && !options.streamedEmotion && !content) {
     issues.push("missing emotion tag");
   }
   if (!content) {
@@ -175,6 +178,8 @@ export function trySoftenTrailingQuestionReply(
 
 export function shouldRetryReply(validation: OocValidationResult): boolean {
   return hasAnyReplyValidationIssue(validation.issues, [
+      "unsupported recall claim",
+      "demeaning address",
       "emotion tag leak",
       "missing emotion tag",
       "identity leak",
@@ -208,6 +213,8 @@ export function buildCorrectionUserMessage(
   const lines = [
     "[Системная коррекция: предыдущий ответ нарушил формат или правила. Перепиши реплику.]",
   ];
+  if (issues.includes("unsupported recall claim")) lines.push("Источника этого воспоминания сейчас нет. Не выдумывай общий эпизод и не утверждай, что пользователь никогда о нём не говорил. Честно скажи, что сейчас не хватает деталей, и попроси напомнить одну конкретную вещь.");
+  if (issues.includes("demeaning address")) lines.push("Убери оскорбление пользователя. Подкол может касаться нелепой ситуации, но не унижать человека и не навешивать ярлыки.");
   if (issues.includes("missing emotion tag") || issues.includes("emotion tag leak")) {
     lines.push(
       "Первая строка обязательна: <emotion>одно_слово</emotion>. Не пиши emotion neutral без скобок.",
@@ -233,7 +240,7 @@ export function buildCorrectionUserMessage(
   }
   if (issues.includes("habitual trailing question")) {
     lines.push(
-      "Убери автоматический финальный вопрос. Заверши ответ утверждением, выводом или конкретным следующим шагом.",
+      "Убери автоматический или повторяющийся финальный вопрос. Заверши ответ естественной реакцией по теме, без обязательного совета или следующего шага.",
     );
     lines.push(
       "Не заканчивай хвостами вроде «ладно?», «обсудим планы?», «могу предложить пару трюков?» — перефразируй в утверждение.",

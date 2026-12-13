@@ -10,6 +10,8 @@ import {
 export { isSolicitationSentence, getLastSentence } from "./solicitationSemantics";
 
 export type ReplyValidationContext = {
+  recallRequested?: boolean;
+  hasRecallEvidence?: boolean;
   hasVision: boolean;
   hasMemory: boolean;
   memoryEvidence?: readonly string[];
@@ -60,6 +62,8 @@ function allowsEmotionalChoiceOffer(
 }
 
 export const REPLY_VALIDATION_ISSUES = [
+  "unsupported recall claim",
+  "demeaning address",
   "emotion tag leak",
   "missing emotion tag",
   "identity leak",
@@ -213,6 +217,13 @@ export function validateCharacterReply(
   context: ReplyValidationContext,
 ): OocValidationResult {
   const issues: ReplyValidationIssue[] = [];
+  if (context.recallRequested && context.hasRecallEvidence === false) {
+    const admitsGap = /(?:не (?:помню|знаю|нашла|сохранила)|нет[^.!?]{0,50}(?:данных|детал|запис|памят)|напомни|не хватает|не могу[^.!?]{0,40}(?:вспомнить|назвать|сказать))/iu.test(reply);
+    const deniesUserHistory = /ты[^.!?\n]{0,40}\sне\s+(?:говорил[а]?|упоминал[а]?|рассказывал[а]?)/iu.test(reply);
+    if (!admitsGap || deniesUserHistory) issues.push("unsupported recall claim");
+  }
+  const spokenText = reply.replace(/```[\s\S]*?```|`[^`]*`|[«“"][^»”"]*[»”"]/gu, "");
+  if (/(?:ты|тебя)[^.!?\n]{0,24}(?:хамк[а-я]*|идиот[а-я]*|тупиц[а-я]*|дура(?:к|чок)?)(?![\p{L}])/iu.test(spokenText)) issues.push("demeaning address");
   if (/^\s*emotion\s*[:\-]?\s*[a-z]+\b/im.test(reply)) {
     issues.push("emotion tag leak");
   }
@@ -327,14 +338,14 @@ export function validateCharacterReply(
     !clarifyingMove &&
     !emotionalChoiceOffer
   ) {
-    if (conversationalMode) {
+    if (conversationalMode && recentQuestionEndings >= 2) {
       issues.push("habitual trailing question");
     } else if (
       context.proactive &&
       context.proactiveReplyTone === "advice"
     ) {
       issues.push("habitual trailing question");
-    } else if (recentQuestionEndings >= 1) {
+    } else if (!conversationalMode && recentQuestionEndings >= 1) {
       issues.push("habitual trailing question");
     }
   }
@@ -359,6 +370,7 @@ export function validateCharacterReply(
   if (
     context.proactive &&
     context.proactiveReplyTone === "smalltalk" &&
+    recentQuestionEndings >= 2 &&
     /[?？]\s*$/u.test(trimmedReply)
   ) {
     issues.push("habitual trailing question");

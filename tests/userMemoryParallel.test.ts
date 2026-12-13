@@ -3,7 +3,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-function createMockIndexedDB() {
+function createMockIndexedDB(seed: unknown[] = []) {
   const databases = new Map<string, ReturnType<typeof makeDatabase>>();
 
   function makeDatabase() {
@@ -18,7 +18,7 @@ function createMockIndexedDB() {
       },
       createObjectStore(name: string) {
         storeNames.add(name);
-        stores.set(name, new Map());
+        stores.set(name, new Map(name === "facts" ? seed.map((value, index) => [String(index), value]) : []));
         return {};
       },
       transaction(storeName: string, _mode: IDBTransactionMode) {
@@ -105,5 +105,21 @@ describe("userMemory parallel load", () => {
 
     expect(facts).toEqual([]);
     expect(summaries).toEqual([]);
+  });
+
+  it("repeated retrieval leaves confirmation dates and ordering unchanged", async () => {
+    const original = [
+      { id: "old", text: "Любит рок", createdAt: 10, updatedAt: 20, lastSeenAt: 20, source: "manual", importance: "useful", confidence: 1 },
+      { id: "new", text: "Любит джаз", createdAt: 30, updatedAt: 40, lastSeenAt: 40, source: "manual", importance: "useful", confidence: 1 },
+    ];
+    vi.stubGlobal("indexedDB", createMockIndexedDB(original));
+    const { loadUserMemory, selectUserMemoryContext } = await import("../src/memory/userMemory");
+    const before = structuredClone(await loadUserMemory());
+    for (let turn = 0; turn < 12; turn++) {
+      const context = await selectUserMemoryContext("рок", 1, 0);
+      expect(context.facts.map(fact => fact.id)).toEqual(["old"]);
+    }
+    expect(await loadUserMemory()).toEqual(before);
+    expect(original.map(fact => fact.updatedAt)).toEqual([20, 40]);
   });
 });

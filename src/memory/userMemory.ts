@@ -1,6 +1,7 @@
 import { normalizeComparableText } from "../platform/textNormalize";
 import { ariLog } from "../platform/logger";
 import { putMany, waitForTransaction } from "./idbUtils";
+import { mergeMemoryEvidence, type MemoryEvidence } from "./memoryEvidence";
 
 export type UserMemoryFact = {
   id: string;
@@ -11,6 +12,8 @@ export type UserMemoryFact = {
   importance: MemoryImportance;
   confidence: number;
   lastSeenAt: number;
+  lastRetrievedAt?: number;
+  evidenceHistory?: MemoryEvidence[];
   consolidatedAt?: number;
   supersededAt?: number;
   supersededBy?: string;
@@ -22,6 +25,7 @@ export type NewMemoryFact = {
   text: string;
   importance?: MemoryImportance;
   confidence?: number;
+  evidenceHistory?: MemoryEvidence[];
 };
 
 export type UserMemorySummary = {
@@ -140,6 +144,7 @@ export async function initializeUserMemory(): Promise<void> {
                   : crypto.randomUUID(),
               text: candidate.text.trim().slice(0, 500),
               source: candidate.source === "manual" ? "manual" : "automatic",
+              evidenceHistory: mergeMemoryEvidence(candidate.evidenceHistory),
               importance: candidate.importance ?? "useful",
               confidence:
                 typeof candidate.confidence === "number"
@@ -185,6 +190,7 @@ export async function loadUserMemory(): Promise<UserMemoryFact[]> {
           importance: fact.importance ?? "useful",
           confidence: fact.confidence ?? (fact.source === "manual" ? 1 : 0.7),
           lastSeenAt: fact.lastSeenAt ?? fact.updatedAt,
+          evidenceHistory: mergeMemoryEvidence(fact.evidenceHistory),
         }))
         .sort((left, right) => right.updatedAt - left.updatedAt);
       factsCache = facts;
@@ -226,16 +232,43 @@ export async function importMemorySummaries(
   notifyMemoryChanged();
 }
 
+/** Restore stored records without reinterpreting them as new confirmations. */
+export async function importUserMemoryFacts(values: Array<Partial<UserMemoryFact>>): Promise<void> {
+  const now = Date.now();
+  const facts = values.flatMap((value): UserMemoryFact[] => {
+    if (!value || typeof value.text !== "string" || !value.text.trim()) return [];
+    const timestamp = (input: unknown) => typeof input === "number" && Number.isFinite(input) ? input : now;
+    return [{
+      ...value,
+      id: typeof value.id === "string" && value.id ? value.id : crypto.randomUUID(),
+      text: value.text.trim().slice(0, 500),
+      source: value.source === "automatic" ? "automatic" : "manual",
+      importance: ["trivial", "useful", "important", "core"].includes(value.importance ?? "") ? value.importance! : "useful",
+      confidence: typeof value.confidence === "number" && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0.7,
+      createdAt: timestamp(value.createdAt), updatedAt: timestamp(value.updatedAt), lastSeenAt: timestamp(value.lastSeenAt),
+      evidenceHistory: mergeMemoryEvidence(value.evidenceHistory),
+    }];
+  });
+  await initializeUserMemory();
+  await putManyMemory(FACTS_STORE, facts);
+  notifyMemoryChanged();
+  const settings = loadSettings();
+  for (const fact of facts.filter(fact => !fact.supersededAt)) void indexMemoryText(fact.id, fact.text, "fact", settings);
+}
+
 export async function addUserMemoryFacts(
   values: Array<string | NewMemoryFact>,
   source: UserMemoryFact["source"],
-): Promise<{ added: UserMemoryFact[]; updated: UserMemoryFact[]; changed: boolean }> {
+): Promise<{ added: UserMemoryFact[]; updated: UserMemoryFact[]; unchanged: UserMemoryFact[]; changed: boolean }> {
   const existing = await loadUserMemory();
   const now = Date.now();
   const added: UserMemoryFact[] = [];
   const updated: UserMemoryFact[] = [];
+  const unchanged: UserMemoryFact[] = [];
 
   for (const value of values) {
+    const current = [...new Map([...existing, ...added, ...updated].map(fact => [fact.id, fact])).values()]
+      .filter(fact => !fact.supersededAt);
     const rawText = typeof value === "string" ? value : value.text;
     const importance =
       typeof value === "string"
@@ -245,16 +278,20 @@ export async function addUserMemoryFacts(
         : value.importance ?? "useful";
     if (importance === "trivial") continue;
     const text = rawText.trim().replace(/\s+/g, " ").slice(0, 500);
+    const evidence = mergeMemoryEvidence(
+      typeof value === "string" ? undefined : value.evidenceHistory,
+      source === "manual" ? [{ kind: "manual_confirmation", quote: text, observedAt: now }] : undefined,
+    );
     const key = comparable(text);
     if (text.length < 4) continue;
     const words = new Set(key.split(" ").filter((word) => word.length >= 3));
     const { resolveMemoryConflict } = await import("./memoryConflictResolver");
     const conflict = resolveMemoryConflict(
       text,
-      existing.filter(({ supersededAt }) => !supersededAt),
+      current,
     );
     lastConflictDescription = `${conflict.resolution}: ${conflict.reason}`;
-    const duplicate = existing
+    const duplicate = current
       .map((fact) => {
         const factWords = new Set(
           comparable(fact.text).split(" ").filter((word) => word.length >= 3),
@@ -269,9 +306,16 @@ export async function addUserMemoryFacts(
         };
       })
       .sort((left, right) => right.similarity - left.similarity)[0];
-    if (duplicate && (duplicate.fact.text === text || duplicate.similarity >= 0.82)) {
+    if (duplicate && conflict.resolution === "merge" &&
+      conflict.conflictingFactIds.includes(duplicate.fact.id) &&
+      (duplicate.fact.text === text || duplicate.similarity >= 0.82)) {
+      const replayedSource = evidence.length > 0 && evidence.every(entry => entry.kind === "user_statement" &&
+        entry.messageId && duplicate.fact.evidenceHistory?.some(old =>
+          old.kind === entry.kind && old.messageId === entry.messageId && old.quote === entry.quote));
+      if (replayedSource) { unchanged.push(duplicate.fact); continue; }
       updated.push({
         ...duplicate.fact,
+        evidenceHistory: mergeMemoryEvidence(duplicate.fact.evidenceHistory, evidence),
         confidence: Math.min(
           1,
           duplicate.fact.confidence +
@@ -290,7 +334,7 @@ export async function addUserMemoryFacts(
       conflict.resolution === "ask_user" &&
       conflict.conflictingFactIds.length
     ) {
-      await queueMemoryConflict(conflict, text);
+      await queueMemoryConflict(conflict, text, evidence);
       continue;
     }
     const id = crypto.randomUUID();
@@ -299,7 +343,7 @@ export async function addUserMemoryFacts(
       conflict.conflictingFactIds.length
     ) {
       updated.push(
-        ...existing
+        ...current
           .filter(({ id: factId }) =>
             conflict.conflictingFactIds.includes(factId),
           )
@@ -315,6 +359,7 @@ export async function addUserMemoryFacts(
       id,
       text,
       source,
+      evidenceHistory: evidence,
       importance,
       confidence:
         typeof value === "string"
@@ -326,7 +371,7 @@ export async function addUserMemoryFacts(
     });
   }
 
-  await putManyMemory(FACTS_STORE, [...updated, ...added]);
+  await putManyMemory(FACTS_STORE, [...added, ...updated]);
   if (added.length || updated.length) notifyMemoryChanged();
   const settings = loadSettings();
   for (const fact of [...added, ...updated.filter((fact) => added.every((entry) => entry.id !== fact.id))]) {
@@ -335,6 +380,7 @@ export async function addUserMemoryFacts(
   return {
     added,
     updated,
+    unchanged,
     changed: added.length > 0 || updated.length > 0,
   };
 }
@@ -342,10 +388,12 @@ export async function addUserMemoryFacts(
 async function queueMemoryConflict(
   conflict: import("./memoryConflictResolver").MemoryConflict,
   sourceMessage?: string,
+  evidenceHistory?: MemoryEvidence[],
 ): Promise<void> {
   // Dynamic boundary breaks the userMemory <-> ariInbox static cycle.
   const { addToAriInbox } = await import("./ariInboxWriter");
   const existingFacts = await loadUserMemory();
+  const sourceEvidence = evidenceHistory?.find(entry => entry.kind === "user_statement");
   const conflicting = existingFacts
     .filter((fact) => conflict.conflictingFactIds.includes(fact.id))
     .map((fact) => fact.text)
@@ -358,6 +406,8 @@ async function queueMemoryConflict(
     confidence: 0.6,
     reason: conflict.reason,
     metadata: {
+      evidenceQuote: sourceEvidence?.quote ?? "",
+      evidenceMessageId: sourceEvidence?.messageId ?? "",
       conflictingFacts: conflicting,
       conflictingIds: conflict.conflictingFactIds.join(","),
     },
@@ -380,6 +430,7 @@ export async function updateUserMemoryFact(
   await putManyMemory(FACTS_STORE, [{
     ...fact,
     text: normalized,
+    evidenceHistory: mergeMemoryEvidence(fact.evidenceHistory, [{ kind: "manual_confirmation", quote: normalized, observedAt: Date.now() }]),
     confidence: 1,
     lastSeenAt: Date.now(),
     updatedAt: Date.now(),
@@ -506,7 +557,8 @@ export async function markFactsRecalled(ids: string[]): Promise<void> {
   if (!updated.length) return;
   await putManyMemory(
     FACTS_STORE,
-    updated.map((fact) => ({ ...fact, lastSeenAt: now, updatedAt: now })),
+    // Retrieval is not new evidence. Keep confirmation and modification dates intact.
+    updated.map((fact) => ({ ...fact, lastRetrievedAt: now })),
   );
   notifyMemoryChanged();
 }
@@ -558,7 +610,7 @@ export async function selectUserMemoryContext(
     .slice(0, factLimit)
     .map(({ fact }) => fact);
 
-  void markFactsRecalled(rankedFacts.map((fact) => fact.id));
+  // Selection is read-only: background candidates may never reach an actual reply.
 
   return {
     facts: rankedFacts,

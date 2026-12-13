@@ -4,7 +4,15 @@ import {
   type CharacterEmotion,
 } from "../types/character";
 
-const emotionPattern = characterEmotions.join("|");
+// Providers sometimes emit these near-synonyms despite the requested palette.
+// Map them to existing sprites rather than leaking markup or retrying the turn.
+const emotionAliases: Record<string, CharacterEmotion> = {
+  nostalgic: "pensive",
+  relaxed: "calm",
+  skeptical: "pensive",
+  warm: "empathetic",
+};
+const emotionPattern = [...characterEmotions, ...Object.keys(emotionAliases)].join("|");
 
 const LEADING_EMOTION_LINE = new RegExp(
   `^\\s*(?:` +
@@ -35,12 +43,20 @@ const PARSE_LEADING = new RegExp(
 
 function normalizeEmotion(value?: string): CharacterEmotion | null {
   const normalized = value?.trim().toLowerCase();
-  return normalized && isCharacterEmotion(normalized) ? normalized : null;
+  if (!normalized) return null;
+  return isCharacterEmotion(normalized) ? normalized : emotionAliases[normalized] ?? null;
+}
+
+function stripReasoningMarkup(content: string): string {
+  return content
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "")
+    .replace(/^\s*<\/think>\s*/i, "");
 }
 
 export function parseEmotionFromContent(
   content: string,
 ): CharacterEmotion | null {
+  content = stripReasoningMarkup(content);
   const leading = content.match(PARSE_LEADING);
   const fromLeading = normalizeEmotion(
     leading?.[1] ?? leading?.[2] ?? leading?.[3] ?? leading?.[4],
@@ -56,9 +72,7 @@ export function parseEmotionFromContent(
 }
 
 export function stripEmotionMarkup(content: string): string {
-  let text = content
-    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "")
-    .replace(/^\s*<\/think>\s*/i, "");
+  let text = stripReasoningMarkup(content);
 
   let previous = "";
   while (text !== previous) {
@@ -72,6 +86,9 @@ export function stripEmotionMarkup(content: string): string {
   }
 
   return text
+    // Unknown single-line emotion headers should not leak into the chat even
+    // when the correction model keeps inventing labels outside the palette.
+    .replace(/^\s*<[a-z_]{2,24}>\s*\r?\n/iu, "")
     .replace(/<emotion>[\s\S]*?<\/emotion>/gi, "")
     .replace(/<\/?emotion\s*>/gi, "")
     .replace(new RegExp(`<\\/?(?:${emotionPattern})\\s*>`, "gi"), "")

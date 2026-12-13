@@ -28,7 +28,6 @@ import { recordEmotion } from "../character/emotionHistory";
 import { isQuietModeActive } from "../character/quietMode";
 import { checkOllamaStatus } from "../llm/localLlmClient";
 import { checkGigaChatStatus } from "../llm/gigaChatClient";
-import { isLlmProviderOnline } from "../llm/providerOnline";
 import { refreshGigaChatAuthCache } from "../llm/gigaChatStatus";
 import { getUserIdleSeconds } from "../platform/userIdle";
 import {
@@ -42,7 +41,6 @@ import {
   loadPomodoroState,
   type PomodoroState,
 } from "../character/pomodoro";
-import { useProductivityRuntime } from "./useProductivityRuntime";
 import { getActiveWindowContext, type ActiveWindowInfo } from "../platform/activeWindow";
 import { loadSettings, normalizeSettings, saveSettings } from "../settings/appSettings";
 import type { CharacterEmotion, CharacterState } from "../types/character";
@@ -119,19 +117,13 @@ import {
 import { pickIdleAction, type IdleActionId } from "./idleActions";
 import { PROXIMITY_COOLDOWN_MS, ARI_USER_TYPING_EVENT } from "./avatarMotion";
 import { checkForAppUpdates } from "../platform/appUpdater";
-import {
-  generateAmbientThought,
-  pickLocalAmbientThought,
-  shouldAttemptAmbientThought,
-  shouldAttemptLocalAmbientThought,
-} from "../character/ambientThoughts";
 import { applyMoodTriggerToMood } from "../character/moodTriggers";
 
 const ChatPanel = lazy(() =>
-  import("./ChatPanel").then((module) => ({ default: module.ChatPanel })),
+  import("./AgentChatPanel").then((module) => ({ default: module.AgentChatPanel })),
 );
 const AriTaskBoard = lazy(() =>
-  import("./AriTaskBoard").then((module) => ({ default: module.AriTaskBoard })),
+  import("./AgentWorkspace").then((module) => ({ default: module.AgentTaskBoard })),
 );
 const OnboardingPanel = lazy(() =>
   import("./OnboardingPanel").then((module) => ({
@@ -164,7 +156,7 @@ export function App() {
   const [settings, setSettings] = useState(loadSettings);
   const settingsRef = useRef(settings);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatPanelMounted, setChatPanelMounted] = useState(false);
+  const [chatPanelMounted, setChatPanelMounted] = useState(true);
   const [emotion, setEmotion] = useState<CharacterEmotion>("neutral");
   const [ambientEmotion, setAmbientEmotion] = useState<CharacterEmotion | null>(
     null,
@@ -250,9 +242,6 @@ export function App() {
   const lastTypingPerkAtRef = useRef(0);
   const lastBaseEmotionChangeAtRef = useRef(0);
   const ambientTimerRef = useRef<number | null>(null);
-  const ambientThoughtBusyRef = useRef(false);
-  const lastAmbientThoughtAtRef = useRef(0);
-  const lastLocalAmbientThoughtAtRef = useRef(0);
   const microReactionTimerRef = useRef<number | null>(null);
   const emotionSettleTimerRef = useRef<number | null>(null);
   const emotionTransitionTimerRef = useRef<number | null>(null);
@@ -517,7 +506,7 @@ export function App() {
     if (!settings.avatarLivelinessEnabled) {
       return;
     }
-    setMicroReaction(reaction);
+    setMicroReaction({ ...reaction, thought: undefined });
     const nextEmotion = reactionEmotion(reaction);
     setAmbientEmotion(nextEmotion);
     playUiSound("reaction-overlay", settings.soundsEnabled, sceneRef.current === "night", {
@@ -753,8 +742,15 @@ export function App() {
       const detail = (event as CustomEvent<PomodoroState>).detail;
       setPomodoro(detail ?? loadPomodoroState());
     };
+    const onServiceTimer = (event: Event) => {
+      const timer = (event as CustomEvent<{ status: string; phase: 'focus' | 'break'; minutes: number; breakMinutes: number; endsAt?: number; remainingMs?: number } | null>).detail;
+      setPomodoro({ phase: timer?.status === 'running' ? timer.phase : timer?.status === 'paused' ? 'paused' : 'idle',
+        focusMinutes: timer?.minutes ?? 25, breakMinutes: timer?.breakMinutes ?? 5, completedFocusSessions: 0,
+        phaseEndsAt: timer?.endsAt, pausedRemainingMs: timer?.remainingMs });
+    };
+    window.addEventListener('ari-agent-timer', onServiceTimer);
     window.addEventListener("ari-pomodoro-changed", onChanged);
-    return () => window.removeEventListener("ari-pomodoro-changed", onChanged);
+    return () => { window.removeEventListener("ari-pomodoro-changed", onChanged); window.removeEventListener('ari-agent-timer', onServiceTimer); };
   }, []);
 
   useEffect(() => {
@@ -945,41 +941,10 @@ export function App() {
       window.removeEventListener(ADVICE_IGNORED_EVENT, handleAdviceIgnored);
   }, [applyMoodEngineEvents, applyMoodResult]);
 
-  useProductivityRuntime({
-    settings,
-    forceSilent: quietModeActive || characterState !== "idle",
-    onPomodoroState: setPomodoro,
-    onBeat: ({ selection, source, habitAction }) => {
-      const habitSuffix =
-        source === "habit" && habitAction && habitAction.kind !== "none"
-          ? ` «${habitAction.habit.title}»`
-          : "";
-      const thought = selection.line ? `${selection.line}${habitSuffix}` : undefined;
-      showMicroReaction({
-        id: Date.now(),
-        type: microReactionTypeForEmotion(selection.emotion),
-        emotion: selection.emotion,
-        thought,
-        durationMs: 5000,
-        motionClass: selection.motionClass,
-      });
-      setAmbientEmotion(selection.emotion);
-      if (!thought || quietModeActive || characterState !== "idle") return;
-      void blipVoiceManager.speak(thought, {
-        settings,
-        emotion: selection.emotion,
-        pomodoro: source === "pomodoro",
-        activeWindow: lastActiveWindow,
-        onSpeakingStart: () => setCharacterState("speaking"),
-        onSpeakingEnd: () => setCharacterState("idle"),
-      });
-    },
-  });
-
   useEffect(() => {
     rendererRef.current.setScene(scene);
     rendererRef.current.setLifecycle(lifecycle);
-    const focusActive = isFocusSessionActive();
+    const focusActive = pomodoro.phase === 'focus';
     const nextSpriteSet: SpriteSet = focusActive
       ? "focus"
       : scene === "night"
@@ -1173,143 +1138,6 @@ export function App() {
     schedule();
     return () => window.clearTimeout(timer);
   }, []);
-
-  useEffect(() => {
-    let timer: number;
-    let cancelled = false;
-
-    const schedule = () => {
-      const delay = 35_000 + Math.random() * 55_000;
-      timer = window.setTimeout(() => {
-        const run = async () => {
-          const context = presenceContextRef.current;
-          const now = Date.now();
-          const companionSilenceMs = getCompanionSilenceMs();
-          const focusActive = isFocusSessionActive();
-          const canShowLocalThought =
-            context &&
-            shouldAttemptLocalAmbientThought({
-              avatarLivelinessEnabled: context.avatarLivelinessEnabled,
-              chatOpen: context.chatOpen,
-              characterState: context.characterState,
-              quietModeActive: context.quietModeActive,
-              hasVisibleBubble: Boolean(ambientBubbleTextRef.current),
-              elapsedSinceLastMs: now - lastAmbientThoughtAtRef.current,
-              elapsedSinceLastLocalMs: now - lastLocalAmbientThoughtAtRef.current,
-              userIdleSeconds: context.userIdleSeconds,
-              companionSilenceMs,
-              attention: context.attention,
-              focusActive,
-              mood: context.mood,
-            });
-          if (canShowLocalThought && context) {
-            const thought = pickLocalAmbientThought({
-              scene: context.scene,
-              attention: context.attention,
-              mood: context.mood,
-              activeProcess: context.activeWindow?.processName,
-              activeTitle: context.activeWindow?.title,
-              userIdleSeconds: context.userIdleSeconds,
-              companionSilenceMs,
-              pomodoroPhase: pomodoro.phase,
-              focusActive,
-              characterState: context.characterState,
-            });
-            if (thought && !cancelled && !chatOpenRef.current) {
-              lastLocalAmbientThoughtAtRef.current = Date.now();
-              setAmbientBubbleSession((current) => current + 1);
-              ambientBubbleTextRef.current = thought.text;
-              setAmbientBubble(thought.text);
-              setAmbientEmotion(thought.emotion);
-              showMicroReactionRef.current(
-                {
-                  id: Date.now(),
-                  type: "thinking",
-                  emotion: thought.emotion,
-                  thought: thought.text,
-                  durationMs: 3600,
-                },
-                "ambient",
-              );
-              return;
-            }
-          }
-          const providerOnline = isLlmProviderOnline(settings, ollamaOnline);
-          const canThink =
-            context &&
-            shouldAttemptAmbientThought({
-              providerOnline,
-              avatarLivelinessEnabled: context.avatarLivelinessEnabled,
-              chatOpen: context.chatOpen,
-              characterState: context.characterState,
-              quietModeActive: context.quietModeActive,
-              hasVisibleBubble: Boolean(ambientBubbleTextRef.current),
-              busy: ambientThoughtBusyRef.current,
-              elapsedSinceLastMs: now - lastAmbientThoughtAtRef.current,
-              userIdleSeconds: context.userIdleSeconds,
-              companionSilenceMs,
-              attention: context.attention,
-              mood: context.mood,
-            });
-
-          if (!canThink || !context) {
-            return;
-          }
-
-          ambientThoughtBusyRef.current = true;
-          try {
-            const thought = await generateAmbientThought(settings, {
-              scene: context.scene,
-              attention: context.attention,
-              mood: context.mood,
-              activeProcess: context.activeWindow?.processName,
-              activeTitle: context.activeWindow?.title,
-              userIdleSeconds: context.userIdleSeconds,
-              companionSilenceMs,
-              pomodoroPhase: pomodoro.phase,
-              focusActive: isFocusSessionActive(),
-              characterState: context.characterState,
-            });
-            if (!thought || cancelled || chatOpenRef.current) {
-              return;
-            }
-            lastAmbientThoughtAtRef.current = Date.now();
-            setAmbientBubbleSession((current) => current + 1);
-            ambientBubbleTextRef.current = thought.text;
-            setAmbientBubble(thought.text);
-            setAmbientEmotion(thought.emotion);
-            showMicroReactionRef.current(
-              {
-                id: Date.now(),
-                type: "thinking",
-                emotion: thought.emotion,
-                durationMs: 3200,
-              },
-              "ambient",
-            );
-          } finally {
-            ambientThoughtBusyRef.current = false;
-          }
-        };
-
-        void run().finally(() => {
-          if (!cancelled) {
-            schedule();
-          }
-        });
-      }, delay);
-    };
-
-    schedule();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [
-    settings,
-    ollamaOnline,
-    pomodoro.phase,
-  ]);
 
   useEffect(() => {
     const onTyping = () => {

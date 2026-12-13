@@ -2,6 +2,14 @@
 
 All settings persist in `localStorage` key `desktop-character.settings.v1`. Defaults and types: `src/settings/appSettings.ts`.
 
+The primary agent uses the selected **chat** model for reasoning, tools and its
+own final edit. It does not route those decisions to the old fast classifier.
+The agent requests at least 16,384 context tokens to fit the tool catalog.
+Service connection is configured in chat → «Подключение», stored separately in
+`desktop-character.agent-connection.v1` and excluded from backup. Local dev starts
+the services automatically; installed desktop requires external Node services
+or Docker Compose. See [AGENT_SERVICES.md](AGENT_SERVICES.md).
+
 ## Experimental unrestricted context profile
 
 The current branch sets `EXPERIMENTAL_UNRESTRICTED_CONTEXT` to `true`. During

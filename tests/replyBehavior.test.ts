@@ -93,6 +93,26 @@ describe("proactive reply tone response mode", () => {
     expect(result.issues).toContain("habitual trailing question");
   });
 
+  it("allows a specific curiosity question in casual and proactive smalltalk", () => {
+    for (const proactive of [false, true]) {
+      const result = validateCharacterReply("А какой трек с альбома ты включил первым?", {
+        hasVision: false, hasMemory: false, hasRag: false,
+        responseMode: "casual", proactive, proactiveReplyTone: "smalltalk",
+        recentAssistantReplies: ["У этой песни отличный бас."],
+      });
+      expect(result.issues).not.toContain("habitual trailing question");
+    }
+  });
+
+  it("keeps casual conversation from turning into a repeated interview", () => {
+    const result = validateCharacterReply("А какой трек с альбома ты включил первым?", {
+      hasVision: false, hasMemory: false, hasRag: false,
+      responseMode: "casual",
+      recentAssistantReplies: ["Какой альбом?", "Какой год?"],
+    });
+    expect(result.issues).toContain("habitual trailing question");
+  });
+
   it("flags a single casual trailing question without recent streak", () => {
     const result = validateCharacterReply(
       "Может, заварим чай и обсудим планы на вечер?",

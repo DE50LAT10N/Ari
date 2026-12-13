@@ -1,6 +1,28 @@
 # Privacy — Ari Desktop Character
 
+Новый агент использует локальные сервисы памяти и продуктивности. Их данные,
+источники воспоминаний, квитанции действий и события напоминаний хранятся отдельно
+в `.ari-services/` или Docker volumes. ZIP backup включает `agent-services.json`.
+Ключ подключения не экспортируется. Он хранится в отдельной локальной настройке
+desktop; не передавайте его третьим лицам. Выбранная облачная модель получает
+предоставленный агенту контекст и результаты инструментов. Подробнее:
+[AGENT_SERVICES.md](docs/AGENT_SERVICES.md).
+
 ## Local storage with a proactive-first profile
+
+Memory facts and episodes can include source quotes, recording times and chat
+message IDs. Facts retain up to eight recent evidence entries, distinguishing
+user statements from manual confirmation. These fields are stored locally and
+included in local backups. They are not automatically added to AI prompts with
+every fact. Conversation mode and temporary requests such as no-advice are
+reconstructed from the saved chat history rather than a separate hidden store.
+
+Memory facts and episodes can include source quotes, recording times and chat
+message IDs. Facts retain up to eight recent evidence entries, distinguishing
+user statements from manual confirmation. These fields are stored locally and
+included in local backups. They are not automatically added to AI prompts with
+every fact. Conversation mode and temporary requests such as no-advice are
+reconstructed from the saved chat history rather than a separate hidden store.
 
 By default Ari stores chat history, memory, mood, relationship state, RAG
 metadata, and settings on your machine (browser `localStorage` / IndexedDB and
@@ -102,3 +124,5 @@ an update.
 
 This is an open-source desktop companion. Review the source in this repository for
 exact request payloads and retention behavior.
+
+Сбор сцен через оценки выключен по умолчанию, включая обновление прежних версий; основной набор проверки синтетический. При явном включении оценки ответов могут сохранять до шести последних реплик в локальный набор разбора (до 64 сцен). Сбор отключается в диагностике, сцены редактируются и удаляются. Автоматическое скрытие известных персональных данных не гарантирует анонимность: экспорт допускает только сцены с ручной отметкой проверки. Автоматической отправки и дообучения нет. Полная резервная копия companion-state.json содержит также непроверенные сцены и общие названия с исходными цитатами; полный сброс их удаляет. Подробнее: [Разбор диалогов](docs/DIALOGUE_LEARNING.md).

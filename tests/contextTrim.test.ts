@@ -6,6 +6,15 @@ import { defaultSettings } from "../src/settings/appSettings";
 import type { ChatMessage } from "../src/types/chat";
 
 describe("buildTrimmedPromptContext", () => {
+  it("drops optional voice examples before truncating the user's social turn", () => {
+    const content = "Сегодня хочется просто обсудить странный сюжет книги, без планов и полезных выводов.";
+    const result = buildTrimmedPromptContext([{ role: "user", content }], {
+      responseMode: "casual",
+    }, { ...defaultSettings, contextTokens: 2048, maxTokens: 512 });
+    expect(result.fittedHistory[result.fittedHistory.length - 1].content).toBe(content);
+    expect(buildMessages(result.fittedHistory, result.runtimeContext)[0].content).not.toContain("[ПРИМЕРЫ_ГОЛОСА_ARI]");
+    expect(estimateMessagesTokens(buildMessages(result.fittedHistory, result.runtimeContext))).toBeLessThanOrEqual(1440);
+  });
   it("hard-truncates a single huge RAG fragment to the model context budget", () => {
     const history: ChatMessage[] = [
       { role: "user", content: "Что написано в документе про проект?" },

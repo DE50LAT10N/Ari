@@ -1,11 +1,13 @@
 import JSZip from "jszip";
+import { createServiceClient, loadAgentConnection } from '../agent/serviceClient';
 import { loadSettings, saveSettings, defaultSettings } from "../settings/appSettings";
 import { loadChatHistory, saveChatHistory } from "../chat/chatHistory";
 import {
   loadUserMemory,
   loadUserMemorySummaries,
   clearUserMemory,
-  addUserMemoryFacts,
+  importUserMemoryFacts,
+  type UserMemoryFact,
 } from "../memory/userMemory";
 import {
   loadEpisodes,
@@ -19,28 +21,33 @@ import { loadMood, saveMood, type CharacterMood } from "../character/mood";
 import { loadAriSelfMemory } from "../character/selfMemory";
 import { loadRagChunks, clearRagChunks } from "../rag/ragStore";
 import { loadPreferenceRules, savePreferenceRules } from "../memory/userPreferenceRules";
-import { loadFocusSessions, importFocusSessions } from "../character/focusSession";
+import { loadFocusSessions, importFocusSessions, invalidateFocusSessionCache } from "../character/focusSession";
+import { invalidateGoalCache } from '../tasks/goalLedger';
 import { loadTasks, invalidateTaskCache } from "../tasks/taskStore";
 import { loadProjectBinders } from "../character/projectBinder";
 import { loadPomodoroState } from "../character/pomodoro";
 import { APP_VERSION } from "./appVersion";
 import type { UserMemorySummary } from "../memory/userMemory";
+import { loadSharedReferences, restoreSharedReferences, clearSharedReferences } from "../memory/sharedReferences";
+import { loadDialogueReviews, restoreDialogueReviews, clearDialogueReviews, isDialogueCollectionEnabled, setDialogueCollectionEnabled } from "../evaluation/dialogueReviews";
 import { importMemorySummaries } from "../memory/userMemory";
 import {
   importDailyPlans,
   loadDailyPlans,
+  invalidateDailyPlanCache,
 } from "../productivity/dailyPlanStore";
 import {
   importHabits,
   loadHabitChecks,
   loadHabits,
+  invalidateHabitCache,
 } from "../productivity/habitStore";
 import {
   importProductivityEvents,
   loadProductivityEvents,
 } from "../memory/activityTimeline";
 
-export const BACKUP_SCHEMA_VERSION = 2;
+export const BACKUP_SCHEMA_VERSION = 3;
 
 export type BackupManifest = {
   schemaVersion: number;
@@ -72,9 +79,11 @@ export async function exportAriData(
   };
 
   const zip = new JSZip();
+  if (loadAgentConnection().token) zip.file('agent-services.json', JSON.stringify(await createServiceClient().snapshot()));
   zip.file("manifest.json", JSON.stringify(manifest, null, 2));
   zip.file("settings.json", JSON.stringify(settingsWithoutSecrets, null, 2));
   zip.file("chat-history.json", JSON.stringify(loadChatHistory(), null, 2));
+  zip.file("companion-state.json", JSON.stringify({ sharedReferences: loadSharedReferences(), dialogueReviews: loadDialogueReviews(), collectionEnabled: isDialogueCollectionEnabled() }, null, 2));
 
   const facts = await loadUserMemory();
   const summaries = await loadUserMemorySummaries();
@@ -154,6 +163,16 @@ export async function importAriData(
 ): Promise<string[]> {
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const warnings: string[] = [];
+  window.dispatchEvent(new Event('ari-agent-reset-start'));
+  const serviceSnapshot = await zip.file('agent-services.json')?.async('string');
+  if (serviceSnapshot) {
+    if (!loadAgentConnection().token) throw new Error('Для восстановления памяти и планов сначала подключи сервисы');
+    await createServiceClient().restore(JSON.parse(serviceSnapshot));
+    localStorage.setItem('desktop-character.service-migration.v1', loadAgentConnection().url);
+  } else {
+    localStorage.removeItem('desktop-character.service-migration.v1');
+    if (loadAgentConnection().token) warnings.push('В старой копии нет сервисного snapshot: записи legacy будут добавлены к текущим данным сервисов.');
+  }
 
   const manifestRaw = await zip.file("manifest.json")?.async("string");
   if (manifestRaw) {
@@ -174,19 +193,23 @@ export async function importAriData(
   if (historyRaw) {
     saveChatHistory(JSON.parse(historyRaw));
   }
+  const companionRaw = await zip.file("companion-state.json")?.async("string");
+  if (companionRaw) {
+    const companion = JSON.parse(companionRaw) as { sharedReferences?: unknown; dialogueReviews?: unknown; collectionEnabled?: boolean };
+    restoreSharedReferences(companion.sharedReferences);
+    restoreDialogueReviews(companion.dialogueReviews);
+    setDialogueCollectionEnabled(companion.collectionEnabled !== false);
+  } else { clearSharedReferences(); clearDialogueReviews(); }
 
   const memoryRaw = await zip.file("long-term-memory.json")?.async("string");
   if (memoryRaw) {
     await clearUserMemory();
     const { facts, summaries } = JSON.parse(memoryRaw) as {
-      facts: Array<{ text: string }>;
+      facts: Array<Partial<UserMemoryFact>>;
       summaries: unknown[];
     };
     if (facts?.length) {
-      await addUserMemoryFacts(
-        facts.map((f) => f.text),
-        "manual",
-      );
+      await importUserMemoryFacts(facts);
     }
     if (summaries?.length) {
       await importMemorySummaries(summaries as UserMemorySummary[]);
@@ -327,10 +350,16 @@ export async function importAriData(
     );
   }
 
+  window.dispatchEvent(new Event('ari-agent-history-restored'));
   return warnings;
 }
 
 export async function resetOnlyMemory(): Promise<void> {
+  window.dispatchEvent(new Event('ari-agent-reset-start'));
+  if (loadAgentConnection().token) {
+    const client = createServiceClient(); const state = await client.snapshot();
+    await client.restore({ ...state, memory: { version: 1, nodes: [], edges: [], receipts: {} } });
+  }
   await clearUserMemory();
   await clearEpisodicMemory();
 }
@@ -345,6 +374,13 @@ export function resetRelationshipAndMood(): void {
 }
 
 export async function resetAllLocalData(): Promise<void> {
+  window.dispatchEvent(new Event('ari-agent-reset-start'));
+  if (loadAgentConnection().token) await createServiceClient().restore({
+    memory: { version: 1, nodes: [], edges: [], receipts: {} },
+    productivity: { version: 1, entities: [], timer: null, sessions: [], events: [], receipts: {} },
+  });
+  localStorage.removeItem('desktop-character.service-migration.v1');
+  clearSharedReferences(); clearDialogueReviews();
   await resetOnlyMemory();
   await resetOnlyRag();
   resetRelationshipAndMood();
@@ -361,6 +397,11 @@ export async function resetAllLocalData(): Promise<void> {
   localStorage.removeItem("desktop-character.habit-checks.v1");
   localStorage.removeItem("desktop-character.habit-reminders.v1");
   localStorage.removeItem("desktop-character.productivity-events.v2");
+  for (const key of ['desktop-character.goals.v1', 'desktop-character.focus-sessions.v2', 'desktop-character.active-focus-session.v1']) localStorage.removeItem(key);
+  invalidateTaskCache(); invalidateGoalCache(); invalidateFocusSessionCache(); invalidateDailyPlanCache(); invalidateHabitCache();
+  if (loadAgentConnection().token) localStorage.setItem('desktop-character.service-migration.v1', loadAgentConnection().url);
+  window.dispatchEvent(new Event('ari-agent-history-restored'));
+  window.dispatchEvent(new Event('ari-agent-data-changed'));
 }
 
 export async function backupBeforeUpdate(): Promise<void> {

@@ -14,6 +14,7 @@ import {
   type Task,
 } from "../tasks/taskStore";
 import { putMany, waitForTransaction } from "./idbUtils";
+import { mergeMemoryEvidence, type MemoryEvidence } from "./memoryEvidence";
 
 export type MemoryEpisode = {
   id: string;
@@ -21,6 +22,7 @@ export type MemoryEpisode = {
   text: string;
   createdAt: number;
   updatedAt: number;
+  evidenceHistory?: MemoryEvidence[];
 };
 
 export type OpenLoop = {
@@ -39,6 +41,8 @@ export type OpenLoop = {
 export type NewOpenLoop = {
   text: string;
   dueAt?: number;
+  sourceQuote?: string;
+  sourceMessageId?: string;
 };
 
 const DATABASE_NAME = "ari-episodes";
@@ -173,18 +177,19 @@ export async function loadOpenLoops(
 }
 
 export async function addEpisodes(
-  values: Array<{ title: string; text: string }>,
+  values: Array<{ title: string; text: string; evidenceHistory?: MemoryEvidence[] }>,
 ): Promise<void> {
   const existing = await loadEpisodes();
   const known = new Set(existing.map(({ text }) => comparable(text)));
   const now = Date.now();
-  const episodes = values.flatMap(({ title, text }): MemoryEpisode[] => {
+  const episodes = values.flatMap(({ title, text, evidenceHistory }): MemoryEpisode[] => {
     const normalized = text.trim().replace(/\s+/g, " ").slice(0, 1200);
     if (normalized.length < 12 || known.has(comparable(normalized))) return [];
     known.add(comparable(normalized));
     return [{
       id: crypto.randomUUID(),
       title: title.trim().slice(0, 120) || "Совместный эпизод",
+      evidenceHistory: mergeMemoryEvidence(evidenceHistory),
       text: normalized,
       createdAt: now,
       updatedAt: now,
@@ -239,6 +244,10 @@ export async function addOpenLoops(
       priority: "normal",
       dueAt,
       source: "extracted",
+      sourceMessage: typeof value === "string" ? undefined : value.sourceQuote,
+      metadata: typeof value !== "string" && value.sourceQuote ? {
+        evidenceQuote: value.sourceQuote, evidenceMessageId: value.sourceMessageId ?? "", evidenceObservedAt: String(Date.now()),
+      } : undefined,
     });
     added = true;
   }

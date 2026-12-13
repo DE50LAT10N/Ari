@@ -50,6 +50,7 @@ import { useLatestRef, useStableCallback } from "./useStableCallbackRef";
 import { AgentRunCoordinator } from "../core/agentRun";
 import type { IdeWorkspaceSnapshot } from "../ide/protocol";
 import { requiresValidatedReveal } from "./replyGenerationPolicy";
+import { suppressConversationAdvice } from "../chat/conversationState";
 
 type MutableRef<T> = { current: T };
 
@@ -152,6 +153,7 @@ export function useReplyGeneration(input: ReplyGenerationInput) {
       if (isLoadingRef.current) {
         return false;
       }
+      if (suppressConversationAdvice(baseHistory, options)) return false;
 
       const assistantIndex = baseHistory.length;
       const runCoordinator = runCoordinatorRef.current!;

@@ -5,6 +5,7 @@ import type { CharacterRelationship } from "../src/character/relationship";
 import type { AriSelfMemory } from "../src/character/selfMemory";
 import { buildReplyContext } from "../src/app/replyContextBuilder";
 import type { IdeWorkspaceSnapshot } from "../src/ide/protocol";
+import { openTaskThread, getOpenTaskThread } from "../src/character/openTaskThread";
 
 const mocks = vi.hoisted(() => ({
   searchRag: vi.fn(),
@@ -105,6 +106,41 @@ function baseInput(overrides: Partial<Parameters<typeof buildReplyContext>[0]> =
 }
 
 describe("buildReplyContext", () => {
+  it("marks an unsupported explicit recall for validation before reveal", async () => {
+    const result = await buildReplyContext(baseInput({ baseHistory: [
+      { role: "user", content: "Помнишь, какой сериал мы обсуждали?" },
+    ] }));
+    expect(result.processReplyOptions.validationContext.recallRequested).toBe(true);
+    expect(result.processReplyOptions.validationContext.hasRecallEvidence).toBe(false);
+    expect(result.runtimeContext.recallRequested).toBe(true);
+  });
+
+  it("grounds recall in visible user history without treating assistant guesses as evidence", async () => {
+    const result = await buildReplyContext(baseInput({ baseHistory: [
+      { role: "user", content: "Мой любимый сериал — Твин Пикс." },
+      { role: "assistant", content: "А может, твой любимый сериал — Шерлок?" },
+      { role: "user", content: "Помнишь мой любимый сериал?" },
+    ] }));
+    expect(result.processReplyOptions.validationContext.recallRequested).toBe(true);
+    expect(result.processReplyOptions.validationContext.hasRecallEvidence).toBe(true);
+    expect(result.processReplyOptions.validationContext.memoryEvidence.join(" ")).toContain("Твин Пикс");
+    expect(result.processReplyOptions.validationContext.memoryEvidence.join(" ")).not.toContain("Шерлок");
+  });
+
+  it("injects no-advice state and releases a previous coding topic", async () => {
+    openTaskThread("Помоги реализовать старую функцию на TypeScript");
+    const result = await buildReplyContext(baseInput({ baseHistory: [
+      { role: "user", content: "Помоги реализовать функцию на TypeScript" },
+      { role: "assistant", content: "Начнём с типов" },
+      { role: "user", content: "Теперь забудем про работу. Просто поболтаем без советов." },
+      { role: "assistant", content: "Хорошо" },
+      { role: "user", content: "У окна сидит смешная птица" },
+    ] }));
+    expect(["casual", "teasing"]).toContain(result.responseMode);
+    expect(result.runtimeContext.conversationNoAdvice).toBe(true);
+    expect(result.runtimeContext.conversationState).toContain("отпустил прежнюю рабочую тему");
+    expect(getOpenTaskThread()).toBeNull();
+  });
   beforeEach(() => {
     setupStorage();
     vi.clearAllMocks();
@@ -139,6 +175,18 @@ describe("buildReplyContext", () => {
     expect(result.processReplyOptions.userAskedQuestion).toBe(true);
     expect(mocks.loadRagClient).not.toHaveBeenCalled();
     expect(setLiveToolStatus).toHaveBeenCalledWith(null);
+  });
+
+  it("grounds conversational recall in fitted user turns, not assistant suggestions", async () => {
+    const result = await buildReplyContext(baseInput({ baseHistory: [
+      { role: "user", content: "Я обожаю корицу в булочках." },
+      { role: "assistant", content: "Может, ты ещё любишь имбирь." },
+      { role: "user", content: "Помнишь, какую выпечку я люблю?" },
+    ] }));
+    const context = result.processReplyOptions.validationContext;
+    expect(context.hasMemory).toBe(true);
+    expect(context.memoryEvidence).toContain("Я обожаю корицу в булочках.");
+    expect(context.memoryEvidence).not.toContain("Может, ты ещё любишь имбирь.");
   });
 
   it("adds RAG context and clears live tool status after retrieval", async () => {

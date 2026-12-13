@@ -1,5 +1,10 @@
 # Ari — AI-персонаж для рабочего стола
 
+Основной путь теперь использует одного агента над независимыми сервисами памяти
+и продуктивности. `npm run dev` запускает сервисы вместе с Vite. Для установленного
+desktop сервисы запускаются отдельно через `npm run services` или Docker Compose.
+Архитектура, перенос данных и проверки: [AGENT_SERVICES.md](docs/AGENT_SERVICES.md).
+
 Ari — настольный AI-компаньон для Windows на **Tauri 2**, **React 19** и
 **TypeScript**. Персонаж живёт в прозрачном окне поверх рабочего стола,
 общается в чате, помнит контекст и помогает не терять фокус во время работы и
@@ -81,5 +86,6 @@ Ari учитывает текущую тему, историю разговор�
 | Архитектура и хранение данных | [Architecture](docs/ARCHITECTURE.md) |
 | Память, retrieval и AI-механики | [ML and AI](docs/ML.md) |
 | Разработка, тесты и релиз | [Development](docs/DEVELOPMENT.md) |
+| Компаньонский голос и защита памяти от самоподкрепления | [Companion behavior](docs/COMPANION_BEHAVIOR.md) |
 | Ручная проверка приложения | [QA checklist](docs/MANUAL_QA_CHECKLIST.md) |
 | История изменений | [Changelog](CHANGELOG.md) |

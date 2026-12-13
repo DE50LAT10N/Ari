@@ -19,10 +19,11 @@ export function completeLlmJson<T>(
   settings: AppSettings,
   maxTokens?: number,
   task: ModelTask = "json",
+  signal?: AbortSignal,
 ): Promise<T> {
   return settings.llmProvider === "gigachat"
-    ? completeGigaChatJson<T>(messages, settings, maxTokens, task)
-    : completeLocalLlmJson<T>(messages, settings, maxTokens, task);
+    ? completeGigaChatJson<T>(messages, settings, maxTokens, task, signal)
+    : completeLocalLlmJson<T>(messages, settings, maxTokens, task, signal);
 }
 
 export function streamLlm(
